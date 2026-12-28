@@ -1,16 +1,18 @@
-import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
-import { cifrar, crearLlave, descifrar, esContrasena, esCopia } from './cripto.js';
+import { ES_SECRETO, anotar, balances, deudas, fusionar, mio, nombreGrupo, nombrePersona, personas, repartir, sinCuenta, todos, aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
+import { abrirGrupo, cifrar, crearLlave, descifrar, esContrasena, esCopia, nuevoSecreto } from './cripto.js';
 import { COLORES, ICONOS, icono, insignia, ultimoEmoji } from './iconos.js';
+import { bajar, subir } from './nube.js';
 
-const CLAVE = 'libreta-datos';
-const CLAVE_COPIA = 'libreta-copia'; // fecha de la última copia
-const CLAVE_DESDE = 'libreta-desde'; // primer uso: cuenta el primer mes sin copia
-const CLAVE_NOMBRE = 'libreta-nombre';
-const CLAVE_LLAVE = 'libreta-llave'; // para cifrar las copias; la contraseña no se guarda
-const CLAVE_CERROJO = 'libreta-cerrojo'; // bloqueo al entrar: { id } de Face ID, o id nulo si solo hay contraseña
-const CLAVE_DANADO = 'libreta-datos-danados';
-const CLAVE_FUERA = 'libreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
-const CLAVE_TEMA = 'libreta-tema'; // lo aplica tema.js antes de pintar
+// La versión anterior comparte dirección (marcor-boop.github.io): los nombres son distintos para no mezclarse.
+const CLAVE = 'nuevalibreta-datos';
+const CLAVE_COPIA = 'nuevalibreta-copia'; // fecha de la última copia
+const CLAVE_DESDE = 'nuevalibreta-desde'; // primer uso: cuenta el primer mes sin copia
+const CLAVE_NOMBRE = 'nuevalibreta-nombre';
+const CLAVE_LLAVE = 'nuevalibreta-llave'; // para cifrar las copias; la contraseña no se guarda
+const CLAVE_CERROJO = 'nuevalibreta-cerrojo'; // bloqueo al entrar: { id } de Face ID, o id nulo si solo hay contraseña
+const CLAVE_DANADO = 'nuevalibreta-datos-danados';
+const CLAVE_FUERA = 'nuevalibreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
+const CLAVE_TEMA = 'nuevalibreta-tema'; // lo aplica tema.js antes de pintar
 const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
 const CADA = { semana: 'Cada semana', mes: 'Cada mes', año: 'Cada año' };
@@ -38,6 +40,7 @@ let clase = 'gasto'; // lo que muestra Análisis
 let busca = '';
 let todosFrecuentes = false;
 let ordenando = false;
+let grupoVisto = ''; // el grupo abierto en Compartido
 
 function aviso(t) {
   $('#aviso').textContent = t;
@@ -46,7 +49,7 @@ function aviso(t) {
 }
 
 // Trabaja sobre una copia: si el iPhone no puede guardar, no se cambia nada en pantalla.
-function guardar(cambio) {
+function guardar(cambio, repintar = true) {
   const copia = structuredClone(datos);
   cambio(copia);
   try {
@@ -57,7 +60,7 @@ function guardar(cambio) {
     return false;
   }
   datos = copia;
-  pintar();
+  if (repintar) pintar();
   return true;
 }
 
@@ -74,7 +77,7 @@ function ponerAlDia() {
 
 const cuenta = (id) => datos.cuentas.find((c) => c.id === id);
 const recientes = (l) => l.map((m, i) => [m, i]).sort(([a, i], [b, j]) => b.fecha.localeCompare(a.fecha) || j - i).map(([m]) => m);
-const delMes = (m) => datos.movs.filter((x) => x.fecha.startsWith(m));
+const delMes = (m) => todos(datos).filter((x) => x.fecha.startsWith(m));
 const hechos = (l) => l.filter((m) => m.fecha <= hoy());
 
 // Las cuentas que suman en Inicio. Si no queda ninguna, suman todas.
@@ -86,7 +89,8 @@ function enInicio() {
 }
 // Los movimientos ya hechos del mes que cuentan en la pestaña abierta.
 function contados(m = mes) {
-  const ids = tab === 'inicio' ? new Set(enInicio().map((c) => c.id)) : filtro;
+  const ids = tab === 'inicio' ? new Set(enInicio().map((c) => c.id)) : new Set(filtro);
+  if (ids.size === datos.cuentas.length) ids.add(''); // lo que pagó otra persona no tiene cuenta: solo suma con todas
   return hechos(delMes(m)).filter((x) => !ids.size || ids.has(x.cuenta));
 }
 
@@ -97,9 +101,14 @@ function filaMov(m, pie, a = 'editar-mov') {
   const [ico, color] = trans ? ['transferencia', 'var(--suave)'] : estiloCategoria(m.tipo, m.cat, datos.estilos);
   return `<li><button type="button" class="item" data-a="${a}" data-id="${esc(m.id)}">${insignia(ico, color)}<span class="fila">
     <span class="txt"><b>${esc(m.desc || (trans ? 'Transferencia' : m.cat))}</b><small>${esc(pie)}</small></span>
-    <span class="imp ${m.tipo}">${m.tipo === 'ingreso' ? '+' : trans ? '' : '−'}${eur(m.importe)}</span></span></button></li>`;
+    <span class="imp ${m.tipo}">${m.tipo === 'ingreso' ? '+' : trans ? '' : '−'}${eur(mio(m))}</span></span></button></li>`;
 }
-const donde = (m) => (m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
+function dondeGrupo(m) {
+  const { g, x } = cosaDe(m.comp);
+  if (x.tipo === 'pago') return `${nombreGrupo(g)} · ${cuenta(m.cuenta || m.destino).nombre}`;
+  return `${nombreGrupo(g)} · ${x.paga !== g.yo ? `pagó ${nombrePersona(g, x.paga)}` : m.cuenta ? `pagaste ${eur(x.importe)} con ${cuenta(m.cuenta).nombre}` : 'falta la cuenta'}`;
+}
+const donde = (m) => (m.comp ? dondeGrupo(m) : m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
 
 const cabecera = (titulo) => `<header class="saludo"><h1>${titulo}</h1><button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
 const colorCuenta = (c) => c.color ?? COLORES[0];
@@ -162,7 +171,7 @@ function comparacion(tipo, total) {
 
 function graficoMeses() {
   const puntos = patrimonioMeses(datos, hoy());
-  if (puntos.length < 2 || !datos.movs.some((m) => m.fecha <= hoy())) return '<p class="nota">Cuando apuntes movimientos verás aquí cómo cambia mes a mes.</p>';
+  if (puntos.length < 2 || !todos(datos).some((m) => m.fecha <= hoy())) return '<p class="nota">Cuando apuntes movimientos verás aquí cómo cambia mes a mes.</p>';
   const totales = puntos.map((p) => p.total);
   const min = Math.min(...totales), max = Math.max(...totales);
   const x = (i) => (i + 0.5) / puntos.length * 100;
@@ -254,7 +263,217 @@ const VISTAS = {
       <p class="queda"><span>${mes < hoy().slice(0, 7) ? 'Te quedó' : 'Te queda para gastar'} en ${nombreMes(mes).split(' ')[0]}</span><b>${eur(r.ingresos - r.gastos)}</b></p>
 `;
   },
+
+  compartido() {
+    const g = grupoActual();
+    const entrar = '<button class="principal" data-a="nuevo-grupo">Crear un grupo</button><button class="secundario" data-a="unirse">Tengo un código</button>';
+    if (!g) return `${cabecera('Compartido')}<section class="caja">${nada('personas', 'Reparte gastos con tu pareja, tus amigos o tu piso. Cada uno los ve en su Libreta y sabéis quién debe a quién.')}${entrar}
+      <p class="nota hueco">Solo se envía a internet lo que apuntes en el grupo, y va cifrado. Tus cuentas y el resto de tus movimientos no salen de tu iPhone.</p></section>`;
+    const saldoMio = balances(g).get(g.yo) ?? 0;
+    const faltan = sinCuenta(g), pagos = deudas(g);
+    const cosas = recientes(g.cosas.filter((x) => x.tipo === 'gasto' || x.tipo === 'pago'));
+    return `${cabecera('Compartido')}
+      ${datos.grupos.length > 1 ? `<div class="fichas" role="group" aria-label="Grupos">${datos.grupos.map((x) => `<button data-a="ver-grupo" data-id="${x.id}" aria-pressed="${x === g}"><span>${esc(nombreGrupo(x))}</span></button>`).join('')}</div>` : ''}
+      <section class="heroe"><div class="cab"><h2 class="lema">${esc(nombreGrupo(g))}</h2><button class="enlace claro" data-a="ajustes-grupo">Editar grupo</button></div>
+        <p class="nota">${saldoMio > 0 ? 'Te deben' : saldoMio < 0 ? 'Debes' : 'Estás en paz'}</p>${cifra(Math.abs(saldoMio))}<p class="nota" id="estado">${estadoNube(g)}</p></section>
+      ${faltan.length ? `<section class="caja"><h2 class="lema">Falta la cuenta</h2><p class="nota">Toca cada uno para decir de qué cuenta tuya salió o en cuál entró.</p><ul class="lista entera">${faltan.map((x) => filaCosa(g, x)).join('')}</ul></section>` : ''}
+      ${pagos.length ? `<section class="caja"><h2 class="lema">Para quedar en paz</h2><ul class="lista">${pagos.map((p) => `<li><button class="item" data-a="saldar" data-de="${p.de}" data-a-quien="${p.a}" data-importe="${p.importe}">${insignia('transferencia', 'var(--suave)')}<span class="fila"><span class="txt"><b>${esc(frasePago(g, p))}</b><small>Toca cuando esté pagado</small></span><span class="imp">${eur(p.importe)}</span></span></button></li>`).join('')}</ul></section>` : ''}
+      <section class="caja"><div class="cab"><h2 class="lema">Gastos del grupo</h2><button class="enlace" data-a="gasto-grupo">Añadir</button></div>
+        ${cosas.length ? `<ul class="lista entera">${cosas.map((x) => filaCosa(g, x)).join('')}</ul>` : '<p class="hueco">Todavía no hay ninguno.</p>'}</section>
+      ${personas(g).length < 2 || !cosas.length ? '<section class="caja"><b>Invita a tu gente</b><p class="nota">Pásales el código para que vean el grupo en su Libreta.</p><button class="secundario" data-a="invitar">Enviar el código</button></section>' : ''}
+      <section class="caja"><h2 class="lema">Otro grupo</h2>${entrar.replace('principal', 'secundario')}</section>`;
+  },
 };
+
+// ---- Compartido ----
+const grupoActual = () => datos.grupos.find((g) => g.id === grupoVisto) ?? datos.grupos[0];
+const cosaDe = ([grupo, id]) => { const g = datos.grupos.find((x) => x.id === grupo); return { g, x: g.cosas.find((y) => y.id === id) }; };
+const gentes = (g, sel) => personas(g).map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(nombrePersona(g, p.id))}</option>`).join('');
+const frasePago = (g, { de, a }) => (de === g.yo ? `Pagas a ${nombrePersona(g, a)}` : a === g.yo ? `${nombrePersona(g, de)} te paga` : `${nombrePersona(g, de)} paga a ${nombrePersona(g, a)}`);
+
+function filaCosa(g, x) {
+  const pago = x.tipo === 'pago';
+  return filaMov(pago ? { ...x, tipo: 'transferencia', desc: frasePago(g, x) } : x,
+    `${corta(x.fecha)}${pago ? '' : ` · ${x.paga === g.yo ? 'pagaste tú' : `pagó ${nombrePersona(g, x.paga)}`} · tu parte ${eur(x.partes[g.yo] ?? 0)}`}`, 'cosa');
+}
+
+function editarCosa(g, x) {
+  if (x.tipo === 'pago') hojaPago(g, x);
+  else hojaMov('gasto', { ...x, cuenta: g.cuentas[x.id] ?? '' }, null, g);
+}
+
+function hojaPago(g, x) {
+  if (!datos.cuentas.length) { aviso('Primero añade una cuenta'); return hojaCuenta(); }
+  const id = x.id ?? crypto.randomUUID();
+  const actual = g.cuentas[id] ?? (x.id ? '' : datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id);
+  const form = abrirHoja(x.id ? 'Editar pago' : 'Apuntar pago', `
+    <label class="cantidad">Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${aTexto(x.importe)}"></label>
+    <div class="grupo"><label>Paga<select name="de">${gentes(g, x.de)}</select></label><label>Recibe<select name="a">${gentes(g, x.a)}</select></label>
+      <label id="fila-cuenta"><span id="sentido"></span><select name="cuenta">${actual ? '' : '<option value="">Elige una cuenta</option>'}${opciones(actual)}</select></label>
+      <label>Fecha<input type="date" name="fecha" ${x.id ? '' : 'data-hoy'} value="${x.fecha ?? hoy()}"></label></div>
+    <p class="nota">Libreta solo lo apunta: el dinero de verdad lo mandáis vosotros, por ejemplo por Bizum.</p>
+    ${x.id ? `<button type="button" class="borrar" data-a="borrar-cosa" data-id="${id}" data-grupo="${g.id}">Borrar pago</button>` : ''}`,
+  (c) => {
+    const importe = aCentimos(c.importe.value), de = c.de.value, a = c.a.value, mia = [de, a].includes(g.yo);
+    if (!importe) return 'Escribe un importe válido, por ejemplo 12,50.';
+    if (de === a) return 'Elige dos personas distintas.';
+    if (!esFecha(c.fecha.value)) return 'Elige una fecha válida.';
+    if (mia && !c.cuenta.value) return 'Elige una cuenta.';
+    if (!guardar((d) => {
+      const y = d.grupos.find((z) => z.id === g.id);
+      anotar(y, { id, tipo: 'pago', de, a, importe, fecha: c.fecha.value });
+      if (mia) y.cuentas[id] = c.cuenta.value; else delete y.cuentas[id];
+    })) return 'No se ha podido guardar.';
+    aviso('Pago guardado');
+    sincronizar();
+  });
+  form.elements.fecha.oninput = (e) => e.target.removeAttribute('data-hoy');
+  form.onchange = () => {
+    const { de, a } = form.elements;
+    $('#fila-cuenta').hidden = ![de.value, a.value].includes(g.yo);
+    $('#sentido').textContent = de.value === g.yo ? 'Sale de' : 'Entra en';
+  };
+  form.onchange();
+}
+
+const nuevaPersona = (nombre) => ({ id: crypto.randomUUID(), tipo: 'persona', nombre });
+
+function hojaGrupo() {
+  abrirHoja('Nuevo grupo', `<div class="grupo"><label>Nombre del grupo<input name="nombre" maxlength="40" autocomplete="off" placeholder="Casa"></label>
+      <label>Tu nombre<input name="yo" maxlength="30" autocomplete="given-name" value="${esc(localStorage.getItem(CLAVE_NOMBRE) ?? '')}"></label>
+      <label>Con quién<input name="otros" maxlength="200" autocomplete="off" placeholder="Ana, Luis"></label></div>
+    <p class="nota">Separa los nombres con comas. Los nombres del grupo se envían cifrados; solo los lee quien tenga el código.</p>`,
+  async (c) => {
+    const nombre = c.nombre.value.trim(), yo = c.yo.value.trim();
+    const otros = [...new Set(c.otros.value.split(',').map((x) => x.trim()).filter(Boolean))];
+    if (!nombre) return 'Ponle un nombre al grupo.';
+    if (!yo) return 'Escribe tu nombre.';
+    if (otros.some((x) => x.length > 30)) return 'Hay un nombre demasiado largo.';
+    const secreto = nuevoSecreto(), { id } = await abrirGrupo(secreto), mia = nuevaPersona(yo);
+    if (!guardar((d) => {
+      const g = { id, secreto, yo: mia.id, hasta: 0, cosas: [], pendientes: [], cuentas: {} };
+      for (const x of [{ id: 'grupo', tipo: 'grupo', nombre }, mia, ...otros.map(nuevaPersona)]) anotar(g, x);
+      d.grupos.push(g);
+      grupoVisto = id;
+    })) return 'No se ha podido guardar.';
+    aviso('Grupo creado');
+    sincronizar();
+  }, 'Crear');
+}
+
+function hojaUnirse() {
+  abrirHoja('Unirme a un grupo', `<div class="grupo"><label>Código<input name="codigo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="LIB-…"></label></div>
+    <p class="nota">Puedes pegar el mensaje entero que te han enviado: Libreta encuentra el código.</p>`,
+  async (c) => {
+    const secreto = c.codigo.value.match(/LIB-[A-Za-z0-9_-]{22}/)?.[0];
+    if (!secreto || !ES_SECRETO.test(secreto)) return 'Ese código no es válido. Cópialo entero.';
+    if (datos.grupos.some((g) => g.secreto === secreto)) return 'Ya estás en ese grupo.';
+    let nube;
+    try { nube = await bajar(secreto, 0); } catch { return 'No se ha podido conectar. Comprueba internet e inténtalo otra vez.'; }
+    if (!nube.cosas.some((x) => x.tipo === 'persona')) return 'Ese grupo no existe o aún no se ha enviado. Pide que abran Libreta con internet.';
+    hojaQuien({ id: nube.id, secreto, yo: '', hasta: nube.hasta, cosas: nube.cosas, pendientes: [], cuentas: {} });
+  }, 'Seguir');
+}
+
+function hojaQuien(g) {
+  const form = abrirHoja(nombreGrupo(g), `<fieldset><legend>¿Quién eres?</legend><div class="grupo">${personas(g).map((p) => `<label><span class="cual">${esc(p.nombre)}</span><input type="radio" name="quien" value="${p.id}"></label>`).join('')}
+      <label>No estoy en la lista<input type="radio" name="quien" value="+"></label><label id="otra" hidden>Tu nombre<input name="nombre" maxlength="30" autocomplete="given-name"></label></div></fieldset>`,
+  (c) => {
+    const quien = c.quien.value, nombre = c.nombre.value.trim();
+    if (!quien) return 'Elige quién eres.';
+    if (quien === '+' && !nombre) return 'Escribe tu nombre.';
+    if (!guardar((d) => {
+      const x = structuredClone(g);
+      if (quien === '+') { const p = nuevaPersona(nombre); anotar(x, p); x.yo = p.id; } else x.yo = quien;
+      d.grupos.push(x);
+      grupoVisto = g.id;
+    })) return 'No se ha podido guardar.';
+    aviso('Ya estás en el grupo');
+    sincronizar();
+  }, 'Entrar');
+  form.onchange = () => { $('#otra').hidden = form.elements.quien.value !== '+'; };
+}
+
+function hojaAjustesGrupo() {
+  const g = grupoActual();
+  abrirHoja('Editar grupo', `<div class="grupo"><label>Nombre<input name="nombre" maxlength="40" autocomplete="off" value="${esc(nombreGrupo(g))}"></label></div>
+    <fieldset><legend>Personas</legend><div class="grupo">${personas(g).map((p) => `<label>${p.id === g.yo ? 'Tú' : 'Nombre'}<input name="p-${p.id}" maxlength="30" autocomplete="off" value="${esc(p.nombre)}"></label>`).join('')}
+      <label>Añadir<input name="otra" maxlength="30" autocomplete="off" placeholder="Nombre"></label></div></fieldset>
+    <section class="caja"><h2 class="lema">Código del grupo</h2><p class="codigo">${esc(g.secreto)}</p><p class="nota">Quien lo tenga puede ver y cambiar los gastos del grupo. Pásalo solo a quien vaya a entrar.</p>
+      <button type="button" class="secundario" data-a="invitar">Enviar el código</button></section>
+    <button type="button" class="borrar" data-a="salir-grupo">Salir del grupo</button>`,
+  (c) => {
+    const nombre = c.nombre.value.trim(), otra = c.otra.value.trim();
+    const cambios = personas(g).map((p) => ({ ...p, nombre: c[`p-${p.id}`].value.trim() }));
+    if (!nombre || cambios.some((p) => !p.nombre)) return 'Ningún nombre puede quedar vacío.';
+    if (!guardar((d) => {
+      const x = d.grupos.find((y) => y.id === g.id);
+      if (nombre !== nombreGrupo(g)) anotar(x, { id: 'grupo', tipo: 'grupo', nombre });
+      for (const p of cambios) if (p.nombre !== personas(g).find((y) => y.id === p.id).nombre) anotar(x, p);
+      if (otra) anotar(x, nuevaPersona(otra));
+    })) return 'No se ha podido guardar.';
+    aviso('Grupo guardado');
+    sincronizar();
+  });
+}
+
+async function invitar() {
+  const g = grupoActual();
+  const text = `Únete a «${nombreGrupo(g)}» en Libreta.\n1. Abre ${location.origin}${location.pathname} en Safari y añádela a la pantalla de inicio.\n2. Ábrela desde su icono, entra en Compartido y pulsa «Tengo un código».\n3. Pega este mensaje: ${g.secreto}`;
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); aviso('Mensaje copiado'); }
+  } catch (e) {
+    if (e.name !== 'AbortError') alert(`Copia este código y envíalo: ${g.secreto}`);
+  }
+}
+
+function salirGrupo() {
+  const g = grupoActual();
+  if (!confirm(`${g.pendientes.length ? 'Hay cambios que aún no se han enviado y se perderán. ' : ''}¿Salir de «${nombreGrupo(g)}» en este iPhone? Tus saldos no cambian, pero sus gastos dejarán de salir en Movimientos y Análisis. Los demás conservan el grupo.`)) return;
+  if (guardar((d) => {
+    const antes = d.cuentas.map((c) => saldo(d, c.id, '9999-12-31'));
+    d.grupos = d.grupos.filter((x) => x.id !== g.id);
+    d.cuentas.forEach((c, i) => { c.inicial += antes[i] - saldo(d, c.id, '9999-12-31'); });
+  })) { hoja.close(); aviso('Has salido del grupo'); }
+}
+
+let enviando = false, repetir = false, sinRed = false;
+function estadoNube(g) {
+  if (g.pendientes.length) return sinRed ? 'Sin conexión: se enviará cuando vuelva internet' : 'Enviando…';
+  return sinRed ? 'Sin conexión: puede faltar algún gasto nuevo' : 'Al día';
+}
+
+// Baja lo nuevo de cada grupo y envía lo pendiente. Sin grupos no se conecta a nada.
+async function sincronizar() {
+  if (ilegible || !datos.grupos.length) return;
+  if (enviando) { repetir = true; return; }
+  enviando = true;
+  // Repintar cerraría el teclado de quien esté buscando.
+  const aplicar = (id, f) => guardar((d) => { const g = d.grupos.find((x) => x.id === id); if (g) f(g); }, document.activeElement?.id !== 'buscar');
+  do {
+    repetir = false;
+    sinRed = false;
+    for (const { id, secreto, hasta } of datos.grupos) {
+      try {
+        const nube = await bajar(secreto, hasta);
+        const g = datos.grupos.find((x) => x.id === id);
+        if (!g) continue;
+        if (fusionar(structuredClone(g), nube.cosas) || nube.hasta !== g.hasta) aplicar(id, (x) => { fusionar(x, nube.cosas); x.hasta = nube.hasta; });
+        const { cosas, pendientes } = datos.grupos.find((x) => x.id === id);
+        const envio = cosas.filter((x) => pendientes.includes(x.id));
+        if (!envio.length) continue;
+        await subir(secreto, envio);
+        // Lo que se haya vuelto a cambiar mientras se enviaba sigue pendiente.
+        aplicar(id, (x) => { x.pendientes = x.pendientes.filter((p) => !envio.some((e) => e.id === p && e.v === x.cosas.find((y) => y.id === p).v)); });
+      } catch { sinRed = true; }
+    }
+  } while (repetir);
+  enviando = false;
+  if (tab === 'compartido' && $('#estado')) $('#estado').textContent = estadoNube(grupoActual());
+}
+setInterval(() => { if (!document.hidden && tab === 'compartido') sincronizar(); }, 30000);
+addEventListener('online', sincronizar);
 
 function mostrarHoja() {
   if (!hoja.open) hoja.showModal();
@@ -308,29 +527,33 @@ function abrirHoja(titulo, cuerpo, alGuardar, boton = 'Guardar') {
   return form;
 }
 
-function hojaMov(tipo, mov, frec) {
+// `g`: el grupo, si se edita un gasto ya compartido.
+function hojaMov(tipo, mov, frec, g) {
   const previo = mov || frec;
   const trans = tipo === 'transferencia';
   if (!datos.cuentas.length || (trans && datos.cuentas.length < 2)) {
     aviso(trans ? 'Para transferir necesitas al menos dos cuentas' : 'Primero añade una cuenta');
     return hojaCuenta();
   }
-  const origen = previo?.cuenta ?? datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id;
+  const origen = (g ? previo.cuenta || (previo.paga === g.yo ? '' : null) : previo?.cuenta) ?? datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id;
   const destino = previo?.destino ?? datos.cuentas.find((c) => c.id !== origen)?.id;
   const proxima = frec && ocurrencia(frec, frec.n);
-  const form = abrirHoja(frec ? 'Editar recurrente' : `${mov ? 'Editar' : trans ? 'Nueva' : 'Nuevo'} ${TITULOS[tipo]}`, `
+  const compartible = tipo === 'gasto' && !frec && !g && datos.grupos.length > 0;
+  const form = abrirHoja(g ? `Gasto en ${nombreGrupo(g)}` : frec ? 'Editar recurrente' : `${mov ? 'Editar' : trans ? 'Nueva' : 'Nuevo'} ${TITULOS[tipo]}`, `
     <label class="cantidad">Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${previo ? aTexto(previo.importe) : ''}" autofocus></label>
-    <div class="grupo"><label>${trans ? 'Desde' : 'Cuenta'}<select name="cuenta">${opciones(origen)}</select></label>
+    <div class="grupo"><label id="fila-cuenta">${trans ? 'Desde' : 'Cuenta'}<select name="cuenta">${origen ? '' : '<option value="">Elige una cuenta</option>'}${opciones(origen)}</select></label>
     ${trans ? `<label>Hacia<select name="destino">${opciones(destino)}</select></label>` : ''}
     <label>Descripción<input name="desc" maxlength="80" autocomplete="off" placeholder="Opcional" value="${esc(previo?.desc ?? '')}"></label>
-    ${trans ? '' : `<label>Categoría<select name="cat"><option value="">Elige una categoría</option>${categorias(datos, tipo).map((c) => `<option value="${esc(c)}" ${c === previo?.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="+">Escribir categoría</option></select></label>
+    ${trans ? '' : `<label>Categoría<select name="cat"><option value="">Elige una categoría</option>${[...new Set([...categorias(datos, tipo), ...(previo?.cat ? [previo.cat] : [])])].map((c) => `<option value="${esc(c)}" ${c === previo?.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="+">Escribir categoría</option></select></label>
     <label id="otra" hidden>Nueva categoría<input name="otra" maxlength="30" autocomplete="off"></label>`}
     <label>${frec ? 'Próxima fecha' : 'Fecha'}<input type="date" name="fecha" ${previo ? '' : 'data-hoy'} value="${proxima || mov?.fecha || hoy()}"></label>
-    ${mov ? '' : `<label>Se repite<select name="cada">${frec ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === frec?.cada ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>
-    ${previo ? `<button type="button" class="borrar" data-a="${frec ? 'borrar-frec' : 'borrar-mov'}" data-id="${esc(previo.id)}">${frec ? 'Dejar de repetir' : 'Borrar movimiento'}</button>` : ''}`,
+    ${mov ? '' : `<label id="fila-cada">Se repite<select name="cada">${frec ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === frec?.cada ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
+    ${compartible ? `<label>Compartir<select name="grupo"><option value="">No</option>${datos.grupos.map((x) => `<option value="${x.id}">${esc(nombreGrupo(x))}</option>`).join('')}</select></label>` : ''}</div>
+    <div id="reparto" class="pila" hidden></div>
+    ${previo ? `<button type="button" class="borrar" data-a="${g ? 'borrar-cosa' : frec ? 'borrar-frec' : 'borrar-mov'}" data-id="${esc(previo.id)}" ${g ? `data-grupo="${g.id}"` : ''}>${frec ? 'Dejar de repetir' : 'Borrar movimiento'}</button>` : ''}`,
   (c) => {
     const importe = aCentimos(c.importe.value);
-    const fecha = c.fecha.value, cada = c.cada?.value;
+    const en = grupoDe(), fecha = c.fecha.value, cada = en ? '' : c.cada?.value;
     if (!importe) return 'Escribe un importe válido, por ejemplo 12,50.';
     if (trans && c.cuenta.value === c.destino.value) return 'Elige dos cuentas distintas.';
     let cat = trans ? '' : c.cat.value;
@@ -341,6 +564,7 @@ function hojaMov(tipo, mov, frec) {
     }
     if (!trans && !cat) return 'Elige una categoría.';
     if (!esFecha(fecha)) return 'Elige una fecha válida.';
+    if (en) return guardarGasto(c, en, { importe, desc: c.desc.value.trim(), cat, fecha });
     const cambiaRitmo = frec && (fecha !== proxima || cada !== frec.cada);
     if (cambiaRitmo && fecha < hoy()) return 'La próxima fecha no puede ser anterior a hoy.';
     const op = { id: previo?.id ?? crypto.randomUUID(), tipo, importe, cuenta: c.cuenta.value, desc: c.desc.value.trim(), ...(trans ? { destino: c.destino.value } : { cat }) };
@@ -356,6 +580,56 @@ function hojaMov(tipo, mov, frec) {
     if (!ok) return 'No se ha podido guardar.';
     aviso(nuevos > 1 ? `Guardado: ${nuevos} movimientos hasta hoy` : cada && !nuevos ? `Guardado: se añadirá el ${fechaTexto(fecha, { day: 'numeric', month: 'long' })}` : 'Guardado');
   });
+  // ---- Compartir ----
+  const grupoDe = () => g ?? datos.grupos.find((x) => x.id === form.elements.grupo?.value);
+  const leerPartes = (c, en, importe) => (c.modo.value === 'igual' ? repartir(importe, personas(en).map((p) => p.id).filter((id) => c[`va-${id}`].checked))
+    : Object.fromEntries(personas(en).map((p) => [p.id, aCentimos(c[`de-${p.id}`].value || '0')]).filter(([, n]) => n !== 0)));
+  const reparto = form.querySelector('#reparto');
+  const ajustarReparto = () => {
+    const en = grupoDe(), c = form.elements;
+    if (!en || !c.modo) return; // recién elegido el grupo, el reparto aún no está pintado
+    const igual = c.modo.value === 'igual', importe = aCentimos(c.importe.value) ?? 0;
+    $('#fila-cuenta').hidden = c.paga.value !== en.yo;
+    for (const p of personas(en)) { c[`va-${p.id}`].hidden = !igual; c[`de-${p.id}`].hidden = igual; }
+    const partes = Object.values(leerPartes(c, en, importe)), falta = importe - partes.reduce((s, n) => s + n, 0);
+    $('#reparte').textContent = igual ? (partes.length && importe ? `${eur(Math.max(...partes))} por persona` : '') : falta ? `${falta > 0 ? 'Faltan' : 'Sobran'} ${eur(Math.abs(falta))}` : 'El reparto cuadra';
+  };
+  const pintarReparto = () => {
+    const en = grupoDe();
+    reparto.hidden = !en;
+    reparto.innerHTML = '';
+    $('#fila-cuenta').hidden = false;
+    if ($('#fila-cada')) $('#fila-cada').hidden = Boolean(en);
+    if (!en) return;
+    const gente = personas(en), partes = g?.cosas && previo.partes;
+    const iguales = partes && repartir(previo.importe, gente.map((p) => p.id).filter((id) => partes[id]));
+    const igual = !partes || gente.every((p) => iguales[p.id] === partes[p.id]);
+    reparto.innerHTML = `<div class="grupo"><label>Ha pagado<select name="paga">${gentes(en, previo?.paga ?? en.yo)}</select></label>
+      <label>Reparto<select name="modo"><option value="igual">A partes iguales</option><option value="importes" ${igual ? '' : 'selected'}>Con importes</option></select></label></div>
+      <fieldset><legend>Para quién es</legend><div class="grupo">${gente.map((p) => `<label><span class="cual">${esc(nombrePersona(en, p.id))}</span><input type="checkbox" name="va-${p.id}" ${!partes || partes[p.id] ? 'checked' : ''}><input name="de-${p.id}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${partes?.[p.id] ? aTexto(partes[p.id]) : ''}"></label>`).join('')}</div><p class="nota bajo" id="reparte" aria-live="polite"></p></fieldset>`;
+    ajustarReparto();
+  };
+  const guardarGasto = (c, en, gasto) => {
+    const partes = leerPartes(c, en, gasto.importe), paga = c.paga.value;
+    if (Object.values(partes).includes(null)) return 'Hay una parte mal escrita.';
+    if (!Object.keys(partes).length) return 'Elige al menos una persona.';
+    if (Object.values(partes).reduce((s, n) => s + n, 0) !== gasto.importe) return 'Las partes no suman el importe.';
+    if (paga === en.yo && !c.cuenta.value) return 'Elige de qué cuenta salió.';
+    const id = g ? previo.id : crypto.randomUUID();
+    const ok = guardar((d) => {
+      if (elegida && normalizar(gasto.desc)) d.reglas[`gasto:${normalizar(gasto.desc)}`] = gasto.cat;
+      const x = d.grupos.find((y) => y.id === en.id);
+      anotar(x, { id, tipo: 'gasto', ...gasto, paga, partes });
+      if (paga === x.yo) x.cuentas[id] = c.cuenta.value; else delete x.cuentas[id];
+      if (mov && !g) d.movs = d.movs.filter((m) => m.id !== mov.id); // un gasto mío que pasa a ser compartido
+    });
+    if (!ok) return 'No se ha podido guardar.';
+    aviso('Gasto compartido guardado');
+    sincronizar();
+  };
+  if (compartible) form.elements.grupo.onchange = pintarReparto;
+  form.addEventListener('input', ajustarReparto);
+  if (g) pintarReparto();
   form.elements.fecha.oninput = (e) => e.target.removeAttribute('data-hoy'); // elegida a mano: ya no cambia
   let elegida = false;
   if (!trans) {
@@ -380,7 +654,7 @@ const leerIcono = (f, defecto) => ({ icono: f.emoji.value || f.icono.value || de
 
 function hojaCategoria(tipo, cat) {
   const lista = recientes(contados().filter((m) => m.tipo === tipo && m.cat === cat));
-  abrirHoja(cat, `<p class="cuantos"><b>${eur(lista.reduce((s, m) => s + m.importe, 0))}</b><span class="nota">${lista.length === 1 ? '1 movimiento' : `${lista.length} movimientos`} en ${nombreMes(mes)}</span></p>
+  abrirHoja(cat, `<p class="cuantos"><b>${eur(lista.reduce((s, m) => s + mio(m), 0))}</b><span class="nota">${lista.length === 1 ? '1 movimiento' : `${lista.length} movimientos`} en ${nombreMes(mes)}</span></p>
     <ul class="caja lista">${lista.map((m) => filaMov(m, `${corta(m.fecha)} · ${donde(m)}`)).join('')}</ul>
     <button type="button" class="secundario" data-a="estilo" data-tipo="${tipo}" data-cat="${esc(cat)}">Cambiar icono y color</button>`, () => {}, null);
 }
@@ -394,7 +668,7 @@ function hojaEstilo(tipo, cat) {
 }
 
 function sobraAhora(s) {
-  const r = resumenSobrante(s, hechos(delMes(hoy().slice(0, 7))));
+  const r = resumenSobrante(s, hechos(delMes(hoy().slice(0, 7))), datos.cuentas.length);
   return r.ingresos - r.gastos;
 }
 
@@ -428,7 +702,7 @@ function hojaSobrante() {
 
 function hojaCuenta(c) {
   const actual = c ? saldo(datos, c.id, hoy()) : 0;
-  const usada = c && ([datos.sobrante?.origen, datos.sobrante?.destino].includes(c.id) || [...datos.movs, ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id));
+  const usada = c && ([datos.sobrante?.origen, datos.sobrante?.destino].includes(c.id) || [...todos(datos), ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id));
   const form = abrirHoja(c ? 'Editar cuenta' : 'Nueva cuenta', `
     <label class="cantidad">Saldo actual en euros<input class="importe" name="saldo" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? aTexto(actual) : ''}"></label>
     <div class="grupo"><label>Nombre<input name="nombre" maxlength="40" autocomplete="off" placeholder="Cuenta corriente" value="${esc(c?.nombre ?? '')}"></label>
@@ -507,7 +781,7 @@ async function activarCerrojo() {
   try {
     const c = await navigator.credentials.create({ publicKey: {
       challenge: azar(), rp: { name: 'Libreta' },
-      user: { id: new TextEncoder().encode('libreta'), name: 'Libreta', displayName: 'Libreta' }, // fijo: al reactivar sustituye a la anterior
+      user: { id: new TextEncoder().encode('nuevalibreta'), name: 'Libreta 2', displayName: 'Libreta 2' }, // fijo: al reactivar sustituye a la anterior
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000,
     } });
@@ -627,6 +901,7 @@ archivo.onchange = async () => {
     ilegible = false;
     localStorage.setItem(CLAVE_LLAVE, JSON.stringify(abierta.llave));
     ponerAlDia();
+    sincronizar();
     aviso('Copia importada');
   }, 'Importar');
 };
@@ -635,6 +910,7 @@ function borrar(lista, id, pregunta) {
   if (!confirm(pregunta)) return;
   if (guardar((d) => {
     d[lista] = d[lista].filter((x) => x.id !== id);
+    if (lista === 'cuentas') for (const g of d.grupos) for (const x in g.cuentas) if (g.cuentas[x] === id) delete g.cuentas[x];
     if (lista === 'cuentas' && d.sobrante) for (const l of ['ingresos', 'gastos']) d.sobrante[l] = d.sobrante[l].filter((x) => x !== id);
   })) { hoja.close(); aviso('Borrado'); }
 }
@@ -656,7 +932,24 @@ function irA(t, m) {
 const ACCIONES = {
   menu: () => abrirMenu(menu.hidden),
   nuevo: (b) => hojaMov(b.tipo),
-  tab: (b) => irA(b.tab, hoy().slice(0, 7)),
+  tab: (b) => { irA(b.tab, hoy().slice(0, 7)); if (b.tab === 'compartido') sincronizar(); },
+  'nuevo-grupo': hojaGrupo,
+  unirse: hojaUnirse,
+  'ver-grupo': (b) => { grupoVisto = b.id; pintar(); },
+  'ajustes-grupo': hojaAjustesGrupo,
+  invitar,
+  'salir-grupo': salirGrupo,
+  'gasto-grupo': () => {
+    hojaMov('gasto');
+    const s = hoja.querySelector('[name=grupo]');
+    if (s) { s.value = grupoActual().id; s.onchange(); }
+  },
+  saldar: (b) => hojaPago(grupoActual(), { de: b.de, a: b.aQuien, importe: Number(b.importe) }),
+  cosa: (b) => editarCosa(grupoActual(), grupoActual().cosas.find((x) => x.id === b.id)),
+  'borrar-cosa': (b) => {
+    if (!confirm('¿Borrarlo para todo el grupo? No se puede deshacer.')) return;
+    if (guardar((d) => { const g = d.grupos.find((x) => x.id === b.grupo); anotar(g, { id: b.id, borrado: true }); delete g.cuentas[b.id]; })) { hoja.close(); aviso('Borrado'); sincronizar(); }
+  },
   'ver-mes': () => irA('movimientos', mes),
   'ver-analisis': () => irA('analisis', mes),
   categoria: (b) => hojaCategoria(b.tipo, b.cat),
@@ -690,7 +983,7 @@ const ACCIONES = {
   cerrar: () => hoja.close(),
   'nueva-cuenta': () => hojaCuenta(),
   'editar-cuenta': (b) => hojaCuenta(cuenta(b.id)),
-  'editar-mov': (b) => { const m = datos.movs.find((x) => x.id === b.id); hojaMov(m.tipo, m); },
+  'editar-mov': (b) => { const m = todos(datos).find((x) => x.id === b.id); if (m.comp) { const { g, x } = cosaDe(m.comp); editarCosa(g, x); } else hojaMov(m.tipo, m); },
   'editar-frec': (b) => { const f = datos.frecuentes.find((x) => x.id === b.id); hojaMov(f.tipo, null, f); },
   'borrar-mov': (b) => borrar('movs', b.id, '¿Borrar este movimiento? No se puede deshacer.'),
   'borrar-frec': (b) => borrar('frecuentes', b.id, '¿Dejar de repetirlo? Los movimientos ya apuntados se conservan.'),
@@ -758,6 +1051,7 @@ document.addEventListener('visibilitychange', () => {
   pedirSolo();
   revisarDia();
   actualizar();
+  sincronizar();
 });
 
 try {
@@ -769,9 +1063,10 @@ try {
 if (!localStorage.getItem(CLAVE_DESDE)) localStorage.setItem(CLAVE_DESDE, hoy());
 bloquear();
 if (ilegible) pintar(); else ponerAlDia();
+sincronizar();
 pedirSolo();
 navigator.storage?.persist?.();
-// Lo único que usa la red: descargar los archivos de la app. Si falla, se reintenta al volver a ella o al recuperar la conexión.
+// Descarga los archivos de la app. Aparte de esto, solo usan la red los grupos compartidos (nube.js). Si falla, se reintenta al volver a ella o al recuperar la conexión.
 const actualizar = () => navigator.serviceWorker?.register('sw.js').then((r) => r.update()).catch(() => {});
 addEventListener('online', actualizar);
 actualizar();

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src https://firestore.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Libreta">
-<title>Libreta</title>
+<meta name="apple-mobile-web-app-title" content="Libreta 2">
+<title>Libreta 2</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icono-180.png">
 <link rel="icon" href="icono-192.png">
@@ -30,6 +30,7 @@
     <button data-a="tab" data-tab="movimientos" aria-label="Movimientos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l3-2 3 2 3-2 3 2V3zM9 8h6M9 12h6"/></svg><span>Movimientos</span></button>
     <button data-a="tab" data-tab="patrimonio" aria-label="Patrimonio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v14H4zM7 18v3M17 18v3M11 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 9v4"/></svg><span>Patrimonio</span></button>
     <button data-a="tab" data-tab="analisis" aria-label="Análisis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4v7H4zM10 4h4v16h-4zM16 9h4v11h-4z"/></svg><span>Análisis</span></button>
+    <button data-a="tab" data-tab="compartido" aria-label="Compartido"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/></svg><span>Compartido</span></button>
   </div>
   <button id="mas" data-a="menu" aria-label="Añadir movimiento" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
 </nav>

@@ -1,12 +1,12 @@
 // Cambia la versión en cada publicación para que los iPhone descarguen los archivos nuevos.
-const CACHE = 'libreta-11';
-const ARCHIVOS = ['./', 'app.js', 'tema.js', 'logic.js', 'iconos.js', 'cripto.js', 'style.css', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png'];
+const CACHE = 'nuevalibreta-1';
+const ARCHIVOS = ['./', 'app.js', 'tema.js', 'logic.js', 'iconos.js', 'cripto.js', 'nube.js', 'style.css', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(
   caches.open(CACHE).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))));
 
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('libreta-') && k !== CACHE).map((k) => caches.delete(k))))));
+  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('nuevalibreta-') && k !== CACHE).map((k) => caches.delete(k))))));
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;

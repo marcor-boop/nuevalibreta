@@ -93,6 +93,8 @@ li + li .fila { border-top: 1px solid var(--raya); }
 .txt { flex: 1; min-width: 0; }
 .txt b, .txt small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .txt small { color: var(--suave); font-size: 15px; font-weight: 400; }
+.entera .fila { padding: 8px 0; }
+.entera small { white-space: normal; }
 .imp { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 input, select { width: 100%; min-width: 0; min-height: 50px; border: 1px solid var(--raya); border-radius: 16px; background: var(--hoja); padding: 8px 14px; font-size: 17px; }
@@ -143,16 +145,16 @@ input[type=date], input[type=search] { -webkit-appearance: none; appearance: non
 .queda { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-radius: 22px; padding: 16px 18px; }
 .queda b { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-nav { position: absolute; left: 0; right: 0; bottom: 0; max-width: 540px; margin: auto; display: flex; gap: 10px; align-items: center; padding: 22px 16px max(calc(env(safe-area-inset-bottom) - 12px), 14px); background: linear-gradient(transparent, var(--fondo) 85%); z-index: 2; pointer-events: none; }
+nav { position: absolute; left: 0; right: 0; bottom: 0; max-width: 540px; margin: auto; display: flex; gap: 8px; align-items: center; padding: 22px 12px max(calc(env(safe-area-inset-bottom) - 12px), 14px); background: linear-gradient(transparent, var(--fondo) 85%); z-index: 2; pointer-events: none; }
 nav > * { pointer-events: auto; }
-/* Cuatro huecos iguales: los botones no se mueven al cambiar de pestaña. */
+/* Cinco huecos iguales: los botones no se mueven al cambiar de pestaña. */
 .pildora, #menu { background: color-mix(in srgb, var(--hoja2) 78%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); border: 1px solid var(--raya); }
-.pildora { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 33px; padding: 4px; }
-.pildora button { height: 56px; border-radius: 29px; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--suave); font-size: 10.5px; font-weight: 600; letter-spacing: -.01em; }
+.pildora { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 33px; padding: 4px; }
+.pildora button { height: 56px; border-radius: 29px; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--suave); font-size: min(10.5px, 2.45vw); font-weight: 600; letter-spacing: -.02em; }
 .pildora svg { width: 25px; height: 25px; }
 .pildora [aria-current] { background: var(--sel); color: var(--tinta); }
 @media (max-width: 359px) { .pildora span { display: none; } }
-#mas { width: 64px; height: 64px; flex: none; border-radius: 50%; background: var(--boton); color: var(--sobre); }
+#mas { width: 60px; height: 60px; flex: none; border-radius: 50%; background: var(--boton); color: var(--sobre); }
 #mas svg { width: 28px; height: 28px; stroke-width: 2.4; vertical-align: middle; transition: transform .18s; }
 #mas[aria-expanded=true] svg { transform: rotate(45deg); }
 #menu { position: absolute; right: max(16px, calc(50vw - 254px)); bottom: calc(max(calc(env(safe-area-inset-bottom) - 12px), 14px) + 76px); width: 230px; border-radius: 24px; box-shadow: 0 14px 44px #0008; overflow: hidden; z-index: 3; }
@@ -223,6 +225,9 @@ body:has(#cerrojo[open]) > :not(#cerrojo) { visibility: hidden; }
 .interruptor { min-height: 44px; cursor: pointer; }
 .interruptor input { border: 0; padding: 0; }
 #tasas { display: grid; gap: 18px; }
+#hoja .grupo input[inputmode=decimal] { min-width: 90px; }
+.codigo { font-weight: 650; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; padding: 10px 0; }
+.claro { color: #fff; }
 .doce { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .doce button { min-height: 54px; border-radius: 16px; background: var(--hoja); text-transform: capitalize; }
 .doce [aria-current] { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--acento); }

@@ -23,7 +23,7 @@ export function estiloCategoria(tipo, cat, estilos = {}) {
 }
 
 export function categorias(datos, tipo) {
-  const propias = [...datos.movs, ...datos.frecuentes].filter((m) => m.tipo === tipo).map((m) => m.cat);
+  const propias = [...todos(datos), ...datos.frecuentes].filter((m) => m.tipo === tipo).map((m) => m.cat);
   return [...new Set([...Object.keys(CATEGORIAS[tipo]), ...propias.sort((a, b) => a.localeCompare(b, 'es'))])];
 }
 
@@ -55,7 +55,7 @@ const PALABRAS = {
   },
 };
 
-export const vacio = () => ({ v: 1, cuentas: [], movs: [], frecuentes: [], reglas: {}, estilos: {}, sobrante: null });
+export const vacio = () => ({ v: 1, cuentas: [], movs: [], frecuentes: [], reglas: {}, estilos: {}, sobrante: null, grupos: [] });
 
 export const normalizar = (s) =>
   s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -116,7 +116,7 @@ export function aplicarFrecuentes(datos, hoy) {
 
 export function saldo(datos, id, hoy) {
   let s = datos.cuentas.find((c) => c.id === id).inicial;
-  for (const m of datos.movs) {
+  for (const m of todos(datos)) {
     if (m.fecha > hoy) continue;
     if (m.cuenta === id) s += m.tipo === 'ingreso' ? m.importe : -m.importe;
     if (m.destino === id) s += m.importe;
@@ -124,19 +124,20 @@ export function saldo(datos, id, hoy) {
   return s;
 }
 
-const total = (movs, tipo) => movs.reduce((s, m) => s + (m.tipo === tipo ? m.importe : 0), 0);
+const total = (movs, tipo) => movs.reduce((s, m) => s + (m.tipo === tipo ? mio(m) : 0), 0);
 export const resumen = (movs) => ({ ingresos: total(movs, 'ingreso'), gastos: total(movs, 'gasto') });
 
 export function porCategoria(movs, tipo) {
   const t = new Map();
-  for (const m of movs) if (m.tipo === tipo) t.set(m.cat, (t.get(m.cat) ?? 0) + m.importe);
+  for (const m of movs) if (m.tipo === tipo && mio(m)) t.set(m.cat, (t.get(m.cat) ?? 0) + mio(m));
   return [...t].sort((x, y) => y[1] - x[1]);
 }
 
 // Ahorro de fin de mes: { origen, destino, ingresos, gastos, desde }. Suma los ingresos de unas cuentas y resta los gastos de otras.
-export const resumenSobrante = (s, movs) => ({
+// Con todas las cuentas elegidas cuentan también los gastos compartidos que pagó otra persona, que no tienen cuenta.
+export const resumenSobrante = (s, movs, cuentas) => ({
   ingresos: total(movs.filter((m) => s.ingresos.includes(m.cuenta)), 'ingreso'),
-  gastos: total(movs.filter((m) => s.gastos.includes(m.cuenta)), 'gasto'),
+  gastos: total(movs.filter((m) => s.gastos.includes(m.cuenta) || (!m.cuenta && s.gastos.length === cuentas)), 'gasto'),
 });
 
 // TIN y TAE en centésimas de punto (2,50 % = 250), con abono mensual.
@@ -168,7 +169,7 @@ export function aplicarMeses(datos, hoy) {
   for (; s && s.desde < hoy.slice(0, 7); s.desde = moverMes(s.desde, 1)) {
     const fecha = `${moverMes(s.desde, 1)}-01`;
     aplicarIntereses(datos, fecha);
-    const { ingresos, gastos } = resumenSobrante(s, datos.movs.filter((m) => m.fecha.startsWith(s.desde)));
+    const { ingresos, gastos } = resumenSobrante(s, todos(datos).filter((m) => m.fecha.startsWith(s.desde)), datos.cuentas.length);
     if (ingresos <= gastos) continue;
     datos.movs.push({ id: crypto.randomUUID(), tipo: 'transferencia', importe: ingresos - gastos, cuenta: s.origen, destino: s.destino, desc: 'Ahorro de fin de mes', fecha });
     nuevos++;
@@ -180,7 +181,7 @@ export function aplicarMeses(datos, hoy) {
 // Total de todas las cuentas al acabar cada mes, un año como mucho. El primer punto, sin mes, son los saldos iniciales.
 export function patrimonioMeses(datos, hoy) {
   const actual = hoy.slice(0, 7), tope = moverMes(actual, -11);
-  const primero = datos.movs.reduce((a, m) => (m.fecha < a ? m.fecha : a), hoy).slice(0, 7);
+  const primero = todos(datos).reduce((a, m) => (m.fecha < a ? m.fecha : a), hoy).slice(0, 7);
   const puntos = primero < tope ? [] : [{ mes: null, total: datos.cuentas.reduce((s, c) => s + c.inicial, 0) }];
   for (let mes = primero < tope ? tope : primero; mes <= actual; mes = moverMes(mes, 1)) {
     const fecha = mes === actual ? hoy : `${mes}-31`;
@@ -204,6 +205,7 @@ export function validar(d) {
   // Los datos y copias anteriores a esta versión no los traen.
   d.estilos ??= {};
   d.sobrante ??= null;
+  d.grupos ??= [];
   exige(typeof d.estilos === 'object' && !Array.isArray(d.estilos));
   // El color acaba dentro de un atributo style: solo se admite #rrggbb.
   const color = (x) => esTexto(x) && /^#[0-9a-f]{6}$/i.test(x);
@@ -236,6 +238,10 @@ export function validar(d) {
   const s = d.sobrante;
   exige(s === null || (ids.has(s.origen) && ids.has(s.destino) && s.origen !== s.destino && esFecha(`${s.desde}-01`) &&
     [s.ingresos, s.gastos].every((l) => Array.isArray(l) && new Set(l).size === l.length && l.every((id) => ids.has(id)))));
+  exige(Array.isArray(d.grupos) && unicos(d.grupos) && d.grupos.every((g) => /^[0-9a-f]{32}$/.test(g.id) && ES_SECRETO.test(g.secreto) && Number.isSafeInteger(g.hasta) &&
+    Array.isArray(g.cosas) && g.cosas.every(esCosa) && unicos(g.cosas) && personas(g).some((p) => p.id === g.yo) &&
+    Array.isArray(g.pendientes) && g.pendientes.every((id) => g.cosas.some((x) => x.id === id)) &&
+    g.cuentas && typeof g.cuentas === 'object' && Object.entries(g.cuentas).every(([x, c]) => ES_ID.test(x) && ids.has(c))));
   return d;
 }
 
@@ -251,7 +257,7 @@ export function aCSV(datos, hoy) {
   const vispera = iso(a - 1, m - 1, d - 1);
   const op = (x) => ({ id: x.id, tipo: x.tipo, importe: aTexto(x.importe), cuenta: x.cuenta, destino: x.destino, descripcion: x.desc, categoria: x.cat });
   const filas = [
-    ...datos.cuentas.map((c) => ({ registro: 'cuenta', id: c.id, descripcion: c.nombre, importe: aTexto(saldo(datos, c.id, vispera)), icono: c.icono, color: c.color,
+    ...datos.cuentas.map((c) => ({ registro: 'cuenta', id: c.id, descripcion: c.nombre, importe: aTexto(saldo({ ...datos, grupos: [] }, c.id, vispera)), icono: c.icono, color: c.color,
       ...(c.interes && { tin: aTexto(c.interes.tin), tae: aTexto(c.interes.tae), retencion: c.interes.retencion ? 'si' : 'no', desde: c.interes.desde }) })),
     ...datos.movs.filter((x) => x.fecha >= corte).map((x) => ({ registro: 'movimiento', ...op(x), fecha: x.fecha })),
     ...datos.frecuentes.map((f) => ({ registro: 'frecuente', ...op(f), fecha: f.inicio, repite: f.cada, hechos: f.n })),
@@ -259,6 +265,8 @@ export function aCSV(datos, hoy) {
     ...Object.entries(datos.estilos).map(([id, e]) => ({ registro: 'estilo', id, ...e })),
     ...(datos.sobrante ? [{ registro: 'sobrante', cuenta: datos.sobrante.origen, destino: datos.sobrante.destino, desde: datos.sobrante.desde,
       descripcion: JSON.stringify(datos.sobrante.ingresos), categoria: JSON.stringify(datos.sobrante.gastos) }] : []),
+    // Los grupos van enteros: sus gastos no se resumen en el saldo inicial porque volverían a bajar de la nube.
+    ...datos.grupos.map((g) => ({ registro: 'grupo', id: g.id, descripcion: JSON.stringify(g) })),
   ];
   const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
   // El BOM inicial hace que Excel muestre bien los acentos.
@@ -289,6 +297,7 @@ export function deCSV(texto) {
     else if (x.registro === 'regla') d.reglas[x.id] = x.categoria;
     else if (x.registro === 'estilo') d.estilos[x.id] = { icono: x.icono, color: x.color };
     else if (x.registro === 'sobrante') d.sobrante = { destino: x.destino, desde: x.desde, ...(x.cuenta && { origen: x.cuenta, ingresos: JSON.parse(x.descripcion), gastos: JSON.parse(x.categoria) }) };
+    else if (x.registro === 'grupo') d.grupos.push(JSON.parse(x.descripcion));
     else throw new Error('Hay una fila desconocida.');
   }
   return validar(d);
@@ -298,7 +307,7 @@ export function deCSV(texto) {
 export function buscar(datos, texto) {
   const palabras = normalizar(texto).split(' ');
   const nombre = (id) => datos.cuentas.find((c) => c.id === id)?.nombre ?? '';
-  return datos.movs.filter((m) => {
+  return todos(datos).filter((m) => {
     const t = normalizar([m.desc, m.cat ?? 'transferencia', nombre(m.cuenta), nombre(m.destino), aTexto(m.importe)].join(' '));
     return palabras.every((p) => t.includes(p));
   });
@@ -339,6 +348,111 @@ export function burbujas(valores) {
 export function gastosPorDia(movs, mes) {
   const [a, m] = mes.split('-').map(Number);
   const dias = Array(new Date(Date.UTC(a, m, 0)).getUTCDate()).fill(0);
-  for (const x of movs) if (x.tipo === 'gasto' && x.fecha.startsWith(mes)) dias[Number(x.fecha.slice(8)) - 1] += x.importe;
+  for (const x of movs) if (x.tipo === 'gasto' && x.fecha.startsWith(mes)) dias[Number(x.fecha.slice(8)) - 1] += mio(x);
   return dias;
+}
+
+// ---- Gastos compartidos ----
+// Grupo: { id, secreto, yo, hasta, cosas, pendientes, cuentas }. `cosas` es lo que se comparte, cifrado; `cuentas`
+// (de qué cuenta mía salió o en cuál entró cada cosa) no sale nunca del móvil.
+const ES_ID = /^(grupo|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+export const ES_SECRETO = /^LIB-[A-Za-z0-9_-]{22}$/;
+
+// Lo que llega de la nube lo ha escrito otro móvil: se comprueba antes de aceptarlo.
+export function esCosa(x) {
+  const texto = (t, max) => esTexto(t) && t.trim() !== '' && t.length <= max;
+  const dinero = (n) => Number.isSafeInteger(n) && n > 0;
+  if (!x || typeof x !== 'object' || !ES_ID.test(x.id) || !dinero(x.v)) return false;
+  if (x.borrado === true) return true;
+  if (x.tipo === 'grupo') return x.id === 'grupo' && texto(x.nombre, 40);
+  if (x.tipo === 'persona') return texto(x.nombre, 30);
+  if (x.tipo === 'pago') return dinero(x.importe) && esFecha(x.fecha) && ES_ID.test(x.de) && ES_ID.test(x.a) && x.de !== x.a;
+  return x.tipo === 'gasto' && dinero(x.importe) && esFecha(x.fecha) && esTexto(x.desc) && x.desc.length <= 80 && texto(x.cat, 60) && ES_ID.test(x.paga) &&
+    Boolean(x.partes) && typeof x.partes === 'object' && Object.entries(x.partes).every(([id, n]) => ES_ID.test(id) && dinero(n)) &&
+    Object.values(x.partes).reduce((s, n) => s + n, 0) === x.importe;
+}
+
+export const personas = (g) => g.cosas.filter((x) => x.tipo === 'persona');
+export const nombrePersona = (g, id) => (id === g.yo ? 'Tú' : personas(g).find((p) => p.id === id)?.nombre ?? 'Alguien');
+export const nombreGrupo = (g) => g.cosas.find((x) => x.tipo === 'grupo')?.nombre ?? 'Grupo';
+
+// Lo que me toca a mí de un movimiento: en un gasto compartido que pagué yo, el resto es dinero prestado.
+export const mio = (m) => m.importe - (m.ajeno ?? 0);
+
+// Los gastos y pagos del grupo, vistos como movimientos míos. `cuenta` vacía: no ha tocado ninguna de mis cuentas.
+export const movsGrupo = (g) => g.cosas.flatMap((x) => {
+  const cuenta = Object.hasOwn(g.cuentas, x.id) ? g.cuentas[x.id] : '';
+  const m = { id: `${g.id}/${x.id}`, comp: [g.id, x.id], fecha: x.fecha };
+  if (x.tipo === 'gasto') {
+    const parte = x.partes[g.yo] ?? 0, pague = x.paga === g.yo && cuenta;
+    if (!pague && !parte) return [];
+    return [{ ...m, tipo: 'gasto', desc: x.desc, cat: x.cat, ...(pague ? { cuenta, importe: x.importe, ajeno: x.importe - parte } : { cuenta: '', importe: parte }) }];
+  }
+  if (x.tipo !== 'pago' || !cuenta || ![x.de, x.a].includes(g.yo)) return [];
+  return [{ ...m, tipo: 'transferencia', importe: x.importe, desc: x.de === g.yo ? `Pago a ${nombrePersona(g, x.a)}` : `Pago de ${nombrePersona(g, x.de)}`,
+    ...(x.de === g.yo ? { cuenta, destino: '' } : { cuenta: '', destino: cuenta }) }];
+});
+export const todos = (datos) => (datos.grupos.length ? [...datos.movs, ...datos.grupos.flatMap(movsGrupo)] : datos.movs);
+
+// Gastos que pagué yo, y pagos en los que intervengo, sin decir aún de qué cuenta.
+export const sinCuenta = (g) => g.cosas.filter((x) => !Object.hasOwn(g.cuentas, x.id) && (x.tipo === 'gasto' ? x.paga === g.yo : x.tipo === 'pago' && [x.de, x.a].includes(g.yo)));
+
+// Reparto igual en céntimos: los que sobran van a los primeros, uno a cada uno.
+export function repartir(importe, ids) {
+  const base = Math.floor(importe / ids.length), sobran = importe % ids.length;
+  return Object.fromEntries(ids.map((id, i) => [id, base + (i < sobran ? 1 : 0)]).filter(([, n]) => n));
+}
+
+// Positivo: le deben. Negativo: debe.
+export function balances(g) {
+  const b = new Map(personas(g).map((p) => [p.id, 0]));
+  const suma = (id, n) => b.set(id, (b.get(id) ?? 0) + n);
+  for (const x of g.cosas) {
+    if (x.tipo === 'gasto') {
+      suma(x.paga, x.importe);
+      for (const [id, n] of Object.entries(x.partes)) suma(id, -n);
+    } else if (x.tipo === 'pago') { suma(x.de, x.importe); suma(x.a, -x.importe); }
+  }
+  return b;
+}
+
+// Pagos que dejan a todos en paz: quien más debe paga a quien más le deben.
+export function deudas(g) {
+  const b = [...balances(g)].filter(([, n]) => n);
+  const pagos = [];
+  while (b.length > 1) {
+    b.sort((x, y) => x[1] - y[1]);
+    const debe = b[0], cobra = b.at(-1), importe = Math.min(-debe[1], cobra[1]);
+    if (importe <= 0) break;
+    pagos.push({ de: debe[0], a: cobra[0], importe });
+    debe[1] += importe; cobra[1] -= importe;
+    for (const x of [debe, cobra]) if (!x[1]) b.splice(b.indexOf(x), 1);
+  }
+  return pagos;
+}
+
+// Apunta un cambio mío y lo deja pendiente de enviar.
+export function anotar(g, cosa) {
+  const i = g.cosas.findIndex((x) => x.id === cosa.id);
+  const nueva = { ...cosa, v: Math.max(Date.now(), (g.cosas[i]?.v ?? 0) + 1) };
+  if (i < 0) g.cosas.push(nueva); else g.cosas[i] = nueva;
+  if (!g.pendientes.includes(cosa.id)) g.pendientes.push(cosa.id);
+}
+
+// Junta lo que llega con lo que hay: gana la última edición, y todos los móviles acaban igual. Devuelve si ha cambiado algo.
+export function fusionar(g, llegan) {
+  const gana = (a, b) => (a.v === b.v ? JSON.stringify(a) > JSON.stringify(b) : a.v > b.v);
+  let cambia = false;
+  for (const x of llegan) {
+    const i = g.cosas.findIndex((y) => y.id === x.id);
+    if (i < 0) g.cosas.push(x);
+    // Las personas y el grupo no se borran: sin ellos no se entenderían los gastos.
+    else if (['persona', 'grupo'].includes(g.cosas[i].tipo) && x.tipo !== g.cosas[i].tipo) continue;
+    else if (gana(x, g.cosas[i])) { g.cosas[i] = x; g.pendientes = g.pendientes.filter((id) => id !== x.id); }
+    // La nube tiene una versión más vieja que la mía: se vuelve a enviar.
+    else if (gana(g.cosas[i], x) && !g.pendientes.includes(x.id)) g.pendientes.push(x.id);
+    else continue;
+    cambia = true;
+  }
+  return cambia;
 }
