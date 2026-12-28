@@ -107,6 +107,7 @@ export function aplicarFrecuentes(datos, hoy) {
   for (const f of datos.frecuentes) {
     for (let fecha; (fecha = ocurrencia(f, f.n)) <= hoy; f.n++, nuevos++) {
       const { tipo, importe, cuenta, destino, desc, cat } = f;
+      if (tipo === 'aporte') { aportar(datos.grupos.find((g) => g.id === destino), f, fecha); continue; }
       const m = { id: `${f.id}-${fecha}-${crypto.randomUUID()}`, tipo, importe, cuenta, desc, fecha };
       datos.movs.push(tipo === 'transferencia' ? { ...m, destino } : { ...m, cat });
     }
@@ -222,8 +223,10 @@ export function validar(d) {
       ? ids.has(m.destino) && m.destino !== m.cuenta
       : Object.hasOwn(CATEGORIAS, m.tipo) && cat(m.cat) && m.destino === undefined);
   exige(d.movs.every((m) => operacion(m) && esFecha(m.fecha)));
-  exige(d.frecuentes.every((f) =>
-    operacion(f) && esFecha(f.inicio) && ['semana', 'mes', 'año'].includes(f.cada) && Number.isSafeInteger(f.n) && f.n >= 0));
+  // En una aportación periódica al bote, `destino` es el grupo.
+  const aporte = (f) => ES_ID.test(f.id) && Number.isSafeInteger(f.importe) && f.importe > 0 && ids.has(f.cuenta) && esTexto(f.desc) && d.grupos.some((g) => g?.id === f.destino);
+  exige(Array.isArray(d.grupos) && d.frecuentes.every((f) =>
+    (f.tipo === 'aporte' ? aporte(f) : operacion(f)) && esFecha(f.inicio) && ['semana', 'mes', 'año'].includes(f.cada) && Number.isSafeInteger(f.n) && f.n >= 0));
   exige(Object.entries(d.reglas).every(([k, c]) => {
     const tipo = k.split(':')[0];
     return Object.hasOwn(CATEGORIAS, tipo) && cat(c);
@@ -238,7 +241,9 @@ export function validar(d) {
   const s = d.sobrante;
   exige(s === null || (ids.has(s.origen) && ids.has(s.destino) && s.origen !== s.destino && esFecha(`${s.desde}-01`) &&
     [s.ingresos, s.gastos].every((l) => Array.isArray(l) && new Set(l).size === l.length && l.every((id) => ids.has(id)))));
-  exige(Array.isArray(d.grupos) && unicos(d.grupos) && d.grupos.every((g) => /^[0-9a-f]{32}$/.test(g.id) && ES_SECRETO.test(g.secreto) && Number.isSafeInteger(g.hasta) &&
+  // Una versión anterior de la app pudo descartar cosas que no entendía: al actualizar se baja todo el grupo otra vez.
+  for (const g of d.grupos) if (g && g.formato !== FORMATO) { g.formato = FORMATO; g.hasta = 0; }
+  exige(unicos(d.grupos) && d.grupos.every((g) => /^[0-9a-f]{32}$/.test(g.id) && ES_SECRETO.test(g.secreto) && Number.isSafeInteger(g.hasta) &&
     Array.isArray(g.cosas) && g.cosas.every(esCosa) && unicos(g.cosas) && personas(g).some((p) => p.id === g.yo) &&
     Array.isArray(g.pendientes) && g.pendientes.every((id) => g.cosas.some((x) => x.id === id)) &&
     g.cuentas && typeof g.cuentas === 'object' && Object.entries(g.cuentas).every(([x, c]) => ES_ID.test(x) && ids.has(c))));
@@ -289,7 +294,7 @@ export function deCSV(texto) {
     const importe = abs && x.importe.startsWith('-') ? -abs : abs;
     // Excel puede cambiar las fechas a dd/mm/aaaa al volver a guardar.
     const fecha = x.fecha.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$2-$1');
-    const op = { id: x.id, tipo: x.tipo, importe, cuenta: x.cuenta, desc: x.descripcion, ...(x.tipo === 'transferencia' ? { destino: x.destino } : { cat: x.categoria }) };
+    const op = { id: x.id, tipo: x.tipo, importe, cuenta: x.cuenta, desc: x.descripcion, ...(['transferencia', 'aporte'].includes(x.tipo) ? { destino: x.destino } : { cat: x.categoria }) };
     if (x.registro === 'cuenta') d.cuentas.push({ id: x.id, nombre: x.descripcion, icono: x.icono, inicial: importe, ...(x.color && { color: x.color }),
       ...(x.desde && { interes: { tin: aCentimos(x.tin), tae: aCentimos(x.tae), retencion: { si: true, no: false }[x.retencion], desde: x.desde } }) });
     else if (x.registro === 'movimiento') d.movs.push({ ...op, fecha });
@@ -353,6 +358,8 @@ export function gastosPorDia(movs, mes) {
 }
 
 // ---- Gastos compartidos ----
+// Súbelo cada vez que cambie lo que acepta esCosa().
+const FORMATO = 2;
 // Grupo: { id, secreto, yo, hasta, cosas, pendientes, cuentas }. `cosas` es lo que se comparte, cifrado; `cuentas`
 // (de qué cuenta mía salió o en cuál entró cada cosa) no sale nunca del móvil.
 const ES_ID = /^(grupo|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
@@ -367,13 +374,14 @@ export function esCosa(x) {
   if (x.tipo === 'grupo') return x.id === 'grupo' && texto(x.nombre, 40);
   if (x.tipo === 'persona') return texto(x.nombre, 30);
   if (x.tipo === 'pago') return dinero(x.importe) && esFecha(x.fecha) && ES_ID.test(x.de) && ES_ID.test(x.a) && x.de !== x.a;
-  return x.tipo === 'gasto' && dinero(x.importe) && esFecha(x.fecha) && esTexto(x.desc) && x.desc.length <= 80 && texto(x.cat, 60) && ES_ID.test(x.paga) &&
+  if (x.tipo === 'aporte') return dinero(x.importe) && esFecha(x.fecha) && ES_ID.test(x.de);
+  return x.tipo === 'gasto' && dinero(x.importe) && esFecha(x.fecha) && esTexto(x.desc) && x.desc.length <= 80 && texto(x.cat, 60) && (x.paga === 'bote' || ES_ID.test(x.paga)) &&
     Boolean(x.partes) && typeof x.partes === 'object' && Object.entries(x.partes).every(([id, n]) => ES_ID.test(id) && dinero(n)) &&
     Object.values(x.partes).reduce((s, n) => s + n, 0) === x.importe;
 }
 
 export const personas = (g) => g.cosas.filter((x) => x.tipo === 'persona');
-export const nombrePersona = (g, id) => (id === g.yo ? 'Tú' : personas(g).find((p) => p.id === id)?.nombre ?? 'Alguien');
+export const nombrePersona = (g, id) => (id === g.yo ? 'Tú' : id === 'bote' ? 'el bote' : personas(g).find((p) => p.id === id)?.nombre ?? 'Alguien');
 export const nombreGrupo = (g) => g.cosas.find((x) => x.tipo === 'grupo')?.nombre ?? 'Grupo';
 
 // Lo que me toca a mí de un movimiento: en un gasto compartido que pagué yo, el resto es dinero prestado.
@@ -388,14 +396,15 @@ export const movsGrupo = (g) => g.cosas.flatMap((x) => {
     if (!pague && !parte) return [];
     return [{ ...m, tipo: 'gasto', desc: x.desc, cat: x.cat, ...(pague ? { cuenta, importe: x.importe, ajeno: x.importe - parte } : { cuenta: '', importe: parte }) }];
   }
+  if (x.tipo === 'aporte' && x.de === g.yo && cuenta) return [{ ...m, tipo: 'transferencia', importe: x.importe, desc: 'Aportación al bote', cuenta, destino: '' }];
   if (x.tipo !== 'pago' || !cuenta || ![x.de, x.a].includes(g.yo)) return [];
   return [{ ...m, tipo: 'transferencia', importe: x.importe, desc: x.de === g.yo ? `Pago a ${nombrePersona(g, x.a)}` : `Pago de ${nombrePersona(g, x.de)}`,
     ...(x.de === g.yo ? { cuenta, destino: '' } : { cuenta: '', destino: cuenta }) }];
 });
 export const todos = (datos) => (datos.grupos.length ? [...datos.movs, ...datos.grupos.flatMap(movsGrupo)] : datos.movs);
 
-// Gastos que pagué yo, y pagos en los que intervengo, sin decir aún de qué cuenta.
-export const sinCuenta = (g) => g.cosas.filter((x) => !Object.hasOwn(g.cuentas, x.id) && (x.tipo === 'gasto' ? x.paga === g.yo : x.tipo === 'pago' && [x.de, x.a].includes(g.yo)));
+// Gastos que pagué yo, aportaciones mías y pagos en los que intervengo, sin decir aún de qué cuenta.
+export const sinCuenta = (g) => g.cosas.filter((x) => !Object.hasOwn(g.cuentas, x.id) && (x.tipo === 'gasto' ? x.paga === g.yo : ['pago', 'aporte'].includes(x.tipo) && [x.de, x.a].includes(g.yo)));
 
 // Reparto igual en céntimos: los que sobran van a los primeros, uno a cada uno.
 export function repartir(importe, ids) {
@@ -403,12 +412,25 @@ export function repartir(importe, ids) {
   return Object.fromEntries(ids.map((id, i) => [id, base + (i < sobran ? 1 : 0)]).filter(([, n]) => n));
 }
 
+// ---- Bote: dinero común. Lo que se paga con él no crea deudas entre las personas. ----
+export const aportes = (g) => g.cosas.filter((x) => x.tipo === 'aporte');
+export const saldoBote = (g) => g.cosas.reduce((s, x) => s + (x.tipo === 'aporte' ? x.importe : x.tipo === 'gasto' && x.paga === 'bote' ? -x.importe : 0), 0);
+
+// Apunta una aportación periódica. El id sale de la fecha y la versión es la mínima: si se repite, por ejemplo tras
+// restaurar una copia, no se duplica ni pisa lo que ya se hubiera corregido o borrado.
+function aportar(g, f, fecha) {
+  const id = f.id.slice(0, 28) + fecha.replaceAll('-', '');
+  const ya = g.cosas.find((x) => x.id === id);
+  if (!ya) { g.cosas.push({ id, tipo: 'aporte', de: g.yo, importe: f.importe, fecha, v: 1 }); g.pendientes.push(id); }
+  if (!ya?.borrado) g.cuentas[id] ??= f.cuenta;
+}
+
 // Positivo: le deben. Negativo: debe.
 export function balances(g) {
   const b = new Map(personas(g).map((p) => [p.id, 0]));
   const suma = (id, n) => b.set(id, (b.get(id) ?? 0) + n);
   for (const x of g.cosas) {
-    if (x.tipo === 'gasto') {
+    if (x.tipo === 'gasto' && x.paga !== 'bote') {
       suma(x.paga, x.importe);
       for (const [id, n] of Object.entries(x.partes)) suma(id, -n);
     } else if (x.tipo === 'pago') { suma(x.de, x.importe); suma(x.a, -x.importe); }

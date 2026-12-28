@@ -1,4 +1,4 @@
-import { ES_SECRETO, anotar, balances, deudas, fusionar, mio, nombreGrupo, nombrePersona, personas, repartir, sinCuenta, todos, aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
+import { ES_SECRETO, anotar, aportes, saldoBote, balances, deudas, fusionar, mio, nombreGrupo, nombrePersona, personas, repartir, sinCuenta, todos, aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
 import { abrirGrupo, cifrar, crearLlave, descifrar, esContrasena, esCopia, nuevoSecreto } from './cripto.js';
 import { COLORES, ICONOS, icono, insignia, ultimoEmoji } from './iconos.js';
 import { bajar, subir } from './nube.js';
@@ -113,7 +113,7 @@ function contados(m = mes) {
 const corta = (f) => fechaTexto(f, { day: 'numeric', month: 'short' });
 
 function filaMov(m, pie, a = 'editar-mov') {
-  const trans = m.tipo === 'transferencia';
+  const trans = ['transferencia', 'aporte'].includes(m.tipo);
   const [ico, color] = trans ? ['transferencia', 'var(--suave)'] : estiloCategoria(m.tipo, m.cat, datos.estilos);
   return `<li><button type="button" class="item" data-a="${a}" data-id="${esc(m.id)}">${insignia(ico, color)}<span class="fila">
     <span class="txt"><b>${esc(m.desc || (trans ? 'Transferencia' : m.cat))}</b><small>${esc(pie)}</small></span>
@@ -121,7 +121,7 @@ function filaMov(m, pie, a = 'editar-mov') {
 }
 function dondeGrupo(m) {
   const { g, x } = cosaDe(m.comp);
-  if (x.tipo === 'pago') return `${nombreGrupo(g)} · ${cuenta(m.cuenta || m.destino).nombre}`;
+  if (x.tipo !== 'gasto') return `${nombreGrupo(g)} · ${cuenta(m.cuenta || m.destino).nombre}`;
   return `${nombreGrupo(g)} · ${x.paga !== g.yo ? `pagó ${nombrePersona(g, x.paga)}` : m.cuenta ? `pagaste ${eur(x.importe)} con ${cuenta(m.cuenta).nombre}` : 'falta la cuenta'}`;
 }
 const donde = (m) => (m.comp ? dondeGrupo(m) : m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
@@ -287,14 +287,18 @@ const VISTAS = {
       <p class="nota hueco">Solo se envía a internet lo que apuntes en el grupo, y va cifrado. Tus cuentas y el resto de tus movimientos no salen de tu iPhone.</p></section>`;
     const saldoMio = balances(g).get(g.yo) ?? 0;
     const faltan = sinCuenta(g), pagos = deudas(g);
-    const cosas = recientes(g.cosas.filter((x) => x.tipo === 'gasto' || x.tipo === 'pago'));
+    const cosas = recientes(g.cosas.filter((x) => ['gasto', 'pago', 'aporte'].includes(x.tipo)));
+    const bote = aportes(g).length || g.cosas.some((x) => x.paga === 'bote') || datos.frecuentes.some((f) => f.destino === g.id), enBote = saldoBote(g);
+    const deuda = saldoMio ? `${saldoMio > 0 ? 'Te deben' : 'Debes'} ${eur(Math.abs(saldoMio))}` : '';
     return `${cabecera('Compartido')}
       ${datos.grupos.length > 1 ? `<div class="fichas" role="group" aria-label="Grupos">${datos.grupos.map((x) => `<button data-a="ver-grupo" data-id="${x.id}" aria-pressed="${x === g}"><span>${esc(nombreGrupo(x))}</span></button>`).join('')}</div>` : ''}
       <section class="heroe"><div class="cab"><h2 class="lema">${esc(nombreGrupo(g))}</h2><button class="enlace claro" data-a="ajustes-grupo">Editar grupo</button></div>
-        <p class="nota">${saldoMio > 0 ? 'Te deben' : saldoMio < 0 ? 'Debes' : 'Estás en paz'}</p>${cifra(Math.abs(saldoMio))}<p class="nota" id="estado">${estadoNube(g)}</p></section>
+        <p class="nota">${bote ? 'Queda en el bote' : saldoMio > 0 ? 'Te deben' : saldoMio < 0 ? 'Debes' : 'Estás en paz'}</p>${cifra(bote ? enBote : Math.abs(saldoMio))}
+        ${bote && deuda ? `<p><b>${deuda}</b> <span class="nota">fuera del bote</span></p>` : ''}<p class="nota" id="estado">${estadoNube(g)}</p></section>
+      ${tarjetaBote(g, bote)}
       ${faltan.length ? `<section class="caja"><h2 class="lema">Falta la cuenta</h2><p class="nota">Toca cada uno para decir de qué cuenta tuya salió o en cuál entró.</p><ul class="lista entera">${faltan.map((x) => filaCosa(g, x)).join('')}</ul></section>` : ''}
       ${pagos.length ? `<section class="caja"><h2 class="lema">Para quedar en paz</h2><ul class="lista">${pagos.map((p) => `<li><button class="item" data-a="saldar" data-de="${p.de}" data-a-quien="${p.a}" data-importe="${p.importe}">${insignia('transferencia', 'var(--suave)')}<span class="fila"><span class="txt"><b>${esc(frasePago(g, p))}</b><small>Toca cuando esté pagado</small></span><span class="imp">${eur(p.importe)}</span></span></button></li>`).join('')}</ul></section>` : ''}
-      <section class="caja"><div class="cab"><h2 class="lema">Gastos del grupo</h2><button class="enlace" data-a="gasto-grupo">Añadir</button></div>
+      <section class="caja"><div class="cab"><h2 class="lema">Movimientos del grupo</h2><button class="enlace" data-a="gasto-grupo">Añadir gasto</button></div>
         ${cosas.length ? `<ul class="lista entera">${cosas.map((x) => filaCosa(g, x)).join('')}</ul>` : '<p class="hueco">Todavía no hay ninguno.</p>'}</section>
       ${personas(g).length < 2 || !cosas.length ? '<section class="caja"><b>Invita a tu gente</b><p class="nota">Pásales el código para que vean el grupo en su Libreta.</p><button class="secundario" data-a="invitar">Enviar el código</button></section>' : ''}
       <section class="caja"><h2 class="lema">Otro grupo</h2>${entrar.replace('principal', 'secundario')}</section>`;
@@ -307,14 +311,27 @@ const cosaDe = ([grupo, id]) => { const g = datos.grupos.find((x) => x.id === gr
 const gentes = (g, sel) => personas(g).map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(nombrePersona(g, p.id))}</option>`).join('');
 const frasePago = (g, { de, a }) => (de === g.yo ? `Pagas a ${nombrePersona(g, a)}` : a === g.yo ? `${nombrePersona(g, de)} te paga` : `${nombrePersona(g, de)} paga a ${nombrePersona(g, a)}`);
 
+// Cuánto ha puesto cada uno, en qué queda y mis aportaciones periódicas.
+function tarjetaBote(g, usado) {
+  if (!usado) return '<section class="caja"><h2 class="lema">Bote común</h2><p class="hueco">Poned dinero en común, por ejemplo 30 € al mes cada uno, y pagad con él los gastos de los dos.</p><button class="secundario" data-a="aportar">Aportar al bote</button></section>';
+  const puesto = (id) => aportes(g).reduce((s, x) => s + (x.de === id ? x.importe : 0), 0);
+  const mias = datos.frecuentes.filter((f) => f.tipo === 'aporte' && f.destino === g.id);
+  const total = aportes(g).reduce((s, x) => s + x.importe, 0);
+  return `<section class="caja"><h2 class="lema">Bote común</h2>
+    <dl class="puesto">${personas(g).map((p) => `<div><dt>${p.id === g.yo ? 'Has puesto' : `Ha puesto ${esc(p.nombre)}`}</dt><dd>${eur(puesto(p.id))}</dd></div>`).join('')}<div><dt>Gastado del bote</dt><dd>${conSigno('−', total - saldoBote(g))}</dd></div></dl>
+    ${mias.length ? `<ul class="lista">${mias.map((f) => filaMov({ ...f, desc: 'Tu aportación' }, `${CADA[f.cada]} · próxima ${corta(ocurrencia(f, f.n))}`, 'editar-frec')).join('')}</ul>` : ''}
+    <button class="secundario" data-a="aportar">Aportar al bote</button></section>`;
+}
+
 function filaCosa(g, x) {
-  const pago = x.tipo === 'pago';
-  return filaMov(pago ? { ...x, tipo: 'transferencia', desc: frasePago(g, x) } : x,
+  const pago = x.tipo !== 'gasto';
+  return filaMov(pago ? { ...x, tipo: 'transferencia', desc: x.tipo === 'aporte' ? (x.de === g.yo ? 'Aportas al bote' : `${nombrePersona(g, x.de)} aporta al bote`) : frasePago(g, x) } : x,
     `${corta(x.fecha)}${pago ? '' : ` · ${x.paga === g.yo ? 'pagaste tú' : `pagó ${nombrePersona(g, x.paga)}`} · tu parte ${eur(x.partes[g.yo] ?? 0)}`}`, 'cosa');
 }
 
 function editarCosa(g, x) {
   if (x.tipo === 'pago') hojaPago(g, x);
+  else if (x.tipo === 'aporte') hojaAporte(g, x);
   else hojaMov('gasto', { ...x, cuenta: g.cuentas[x.id] ?? '' }, null, g);
 }
 
@@ -350,6 +367,43 @@ function hojaPago(g, x) {
     $('#sentido').textContent = de.value === g.yo ? 'Sale de' : 'Entra en';
   };
   form.onchange();
+}
+
+// Aportación al bote: nueva, ya hecha (`x`) o periódica (`f`).
+function hojaAporte(g, x, f) {
+  if (!datos.cuentas.length) { aviso('Primero añade una cuenta'); return hojaCuenta(); }
+  const previo = x ?? f, mia = !x || x.de === g.yo;
+  const proxima = f && ocurrencia(f, f.n);
+  const actual = f?.cuenta ?? (x ? g.cuentas[x.id] ?? '' : datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id);
+  const form = abrirHoja(f ? 'Aportación periódica' : mia ? 'Aportar al bote' : `Aportación de ${nombrePersona(g, x.de)}`, `
+    <label class="cantidad">Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${previo ? aTexto(previo.importe) : ''}" ${previo ? '' : 'autofocus'}></label>
+    <div class="grupo">${mia ? `<label>Sale de<select name="cuenta">${actual ? '' : '<option value="">Elige una cuenta</option>'}${opciones(actual)}</select></label>` : ''}
+      <label>${f ? 'Próxima fecha' : 'Fecha'}<input type="date" name="fecha" ${previo ? '' : 'data-hoy'} value="${proxima ?? x?.fecha ?? hoy()}"></label>
+      ${x ? '' : `<label>Se repite<select name="cada">${f ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === (f?.cada ?? 'mes') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>
+    <p class="nota">Cada uno pone aquí lo suyo, desde su Libreta. Libreta solo lo apunta: el dinero de verdad lo pasáis vosotros a la cuenta conjunta.</p>
+    ${previo ? `<button type="button" class="borrar" data-a="${f ? 'borrar-frec' : 'borrar-cosa'}" data-id="${esc(previo.id)}" data-grupo="${g.id}">${f ? 'Dejar de aportar' : 'Borrar aportación'}</button>` : ''}`,
+  (c) => {
+    const importe = aCentimos(c.importe.value), fecha = c.fecha.value, cada = c.cada?.value;
+    if (!importe) return 'Escribe un importe válido, por ejemplo 30,00.';
+    if (mia && !c.cuenta.value) return 'Elige una cuenta.';
+    if (!esFecha(fecha)) return 'Elige una fecha válida.';
+    const cambiaRitmo = f && (fecha !== proxima || cada !== f.cada);
+    if (cambiaRitmo && fecha < hoy()) return 'La próxima fecha no puede ser anterior a hoy.';
+    if (!guardar((d) => {
+      const y = d.grupos.find((z) => z.id === g.id);
+      if (f) Object.assign(d.frecuentes.find((z) => z.id === f.id), { importe, cuenta: c.cuenta.value }, cambiaRitmo ? { cada, inicio: fecha, n: 0 } : {});
+      else if (cada) d.frecuentes.push({ id: crypto.randomUUID(), tipo: 'aporte', importe, cuenta: c.cuenta.value, destino: g.id, desc: `Bote de ${nombreGrupo(g)}`, cada, inicio: fecha, n: 0 });
+      else {
+        const id = x?.id ?? crypto.randomUUID();
+        anotar(y, { id, tipo: 'aporte', de: x?.de ?? g.yo, importe, fecha });
+        if (mia) y.cuentas[id] = c.cuenta.value;
+      }
+      aplicarFrecuentes(d, hoy());
+    })) return 'No se ha podido guardar.';
+    aviso(cada && fecha > hoy() ? `Guardado: se añadirá el ${fechaTexto(fecha, { day: 'numeric', month: 'long' })}` : 'Aportación guardada');
+    sincronizar();
+  });
+  form.elements.fecha.oninput = (e) => e.target.removeAttribute('data-hoy');
 }
 
 const nuevaPersona = (nombre) => ({ id: crypto.randomUUID(), tipo: 'persona', nombre });
@@ -450,6 +504,7 @@ function salirGrupo() {
   if (guardar((d) => {
     const antes = d.cuentas.map((c) => saldo(d, c.id, hoy()));
     d.grupos = d.grupos.filter((x) => x.id !== g.id);
+    d.frecuentes = d.frecuentes.filter((f) => f.destino !== g.id);
     d.cuentas.forEach((c, i) => { c.inicial += antes[i] - saldo(d, c.id, hoy()); });
   })) { hoja.close(); aviso('Has salido del grupo'); }
 }
@@ -601,7 +656,7 @@ function hojaMov(tipo, mov, frec, g) {
   const grupoDe = () => g ?? datos.grupos.find((x) => x.id === form.elements.grupo?.value);
   // Solo quien sale en el formulario: alguien puede entrar en el grupo mientras está abierto.
   const visibles = (c, en) => personas(en).filter((p) => c[`va-${p.id}`]);
-  const leerPartes = (c, en, importe) => (c.modo.value === 'igual' ? repartir(importe, visibles(c, en).map((p) => p.id).filter((id) => c[`va-${id}`].checked))
+  const leerPartes = (c, en, importe) => (c.paga.value === 'bote' ? repartir(importe, visibles(c, en).map((p) => p.id)) : c.modo.value === 'igual' ? repartir(importe, visibles(c, en).map((p) => p.id).filter((id) => c[`va-${id}`].checked))
     : Object.fromEntries(visibles(c, en).map((p) => [p.id, aCentimos(c[`de-${p.id}`].value || '0')]).filter(([, n]) => n !== 0)));
   const reparto = form.querySelector('#reparto');
   const ajustarReparto = () => {
@@ -609,6 +664,9 @@ function hojaMov(tipo, mov, frec, g) {
     if (!en || !c.modo) return; // recién elegido el grupo, el reparto aún no está pintado
     const igual = c.modo.value === 'igual', importe = aCentimos(c.importe.value) ?? 0;
     $('#fila-cuenta').hidden = c.paga.value !== en.yo;
+    const bote = c.paga.value === 'bote';
+    $('#fila-modo').hidden = $('#fila-partes').hidden = bote;
+    $('#del-bote').hidden = !bote;
     for (const p of visibles(c, en)) { c[`va-${p.id}`].hidden = !igual; c[`de-${p.id}`].hidden = igual; }
     const partes = Object.values(leerPartes(c, en, importe)), falta = importe - partes.reduce((s, n) => s + n, 0);
     $('#reparte').textContent = igual ? (partes.length && importe ? `${eur(Math.max(...partes))} por persona` : '') : falta ? `${falta > 0 ? 'Faltan' : 'Sobran'} ${eur(Math.abs(falta))}` : 'El reparto cuadra';
@@ -621,11 +679,14 @@ function hojaMov(tipo, mov, frec, g) {
     if ($('#fila-cada')) $('#fila-cada').hidden = Boolean(en);
     if (!en) return;
     const gente = personas(en), partes = g?.cosas && previo.partes;
+    // En un grupo con bote, lo normal es pagar con él; un gasto mío que se comparte lo pagué yo.
+    const paga = previo?.paga ?? (!mov && aportes(en).length ? 'bote' : en.yo);
     const iguales = partes && repartir(previo.importe, gente.map((p) => p.id).filter((id) => partes[id]));
     const igual = !partes || gente.every((p) => iguales[p.id] === partes[p.id]);
-    reparto.innerHTML = `<div class="grupo"><label>Ha pagado<select name="paga">${gentes(en, previo?.paga ?? en.yo)}</select></label>
-      <label>Reparto<select name="modo"><option value="igual">A partes iguales</option><option value="importes" ${igual ? '' : 'selected'}>Con importes</option></select></label></div>
-      <fieldset><legend>Para quién es</legend><div class="grupo">${gente.map((p) => `<label><span class="cual">${esc(nombrePersona(en, p.id))}</span><input type="checkbox" name="va-${p.id}" ${!partes || partes[p.id] ? 'checked' : ''}><input name="de-${p.id}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${partes?.[p.id] ? aTexto(partes[p.id]) : ''}"></label>`).join('')}</div><p class="nota bajo" id="reparte" aria-live="polite"></p></fieldset>`;
+    reparto.innerHTML = `<div class="grupo"><label>Ha pagado<select name="paga">${gentes(en, paga)}<option value="bote" ${paga === 'bote' ? 'selected' : ''}>El bote</option></select></label>
+      <label id="fila-modo">Reparto<select name="modo"><option value="igual">A partes iguales</option><option value="importes" ${igual ? '' : 'selected'}>Con importes</option></select></label></div>
+      <fieldset id="fila-partes"><legend>Para quién es</legend><div class="grupo">${gente.map((p) => `<label><span class="cual">${esc(nombrePersona(en, p.id))}</span><input type="checkbox" name="va-${p.id}" ${!partes || partes[p.id] ? 'checked' : ''}><input name="de-${p.id}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${partes?.[p.id] ? aTexto(partes[p.id]) : ''}"></label>`).join('')}</div><p class="nota bajo" id="reparte" aria-live="polite"></p></fieldset>
+      <p class="nota bajo" id="del-bote">Sale del dinero común, a partes iguales entre todos. Nadie debe nada a nadie.</p>`;
     ajustarReparto();
   };
   const guardarGasto = (c, en, gasto) => {
@@ -968,6 +1029,7 @@ const ACCIONES = {
     const s = hoja.querySelector('[name=grupo]');
     if (s) { s.value = grupoActual().id; s.onchange(); }
   },
+  aportar: () => hojaAporte(grupoActual()),
   saldar: (b) => hojaPago(grupoActual(), { de: b.de, a: b.aQuien, importe: Number(b.importe) }),
   cosa: (b) => editarCosa(grupoActual(), grupoActual().cosas.find((x) => x.id === b.id)),
   'borrar-cosa': (b) => {
@@ -1008,7 +1070,7 @@ const ACCIONES = {
   'nueva-cuenta': () => hojaCuenta(),
   'editar-cuenta': (b) => hojaCuenta(cuenta(b.id)),
   'editar-mov': (b) => { const m = todos(datos).find((x) => x.id === b.id); if (m.comp) { const { g, x } = cosaDe(m.comp); editarCosa(g, x); } else hojaMov(m.tipo, m); },
-  'editar-frec': (b) => { const f = datos.frecuentes.find((x) => x.id === b.id); hojaMov(f.tipo, null, f); },
+  'editar-frec': (b) => { const f = datos.frecuentes.find((x) => x.id === b.id); if (f.tipo === 'aporte') hojaAporte(datos.grupos.find((g) => g.id === f.destino), null, f); else hojaMov(f.tipo, null, f); },
   'borrar-mov': (b) => borrar('movs', b.id, '¿Borrar este movimiento? No se puede deshacer.'),
   'borrar-frec': (b) => borrar('frecuentes', b.id, '¿Dejar de repetirlo? Los movimientos ya apuntados se conservan.'),
   'borrar-cuenta': (b) => borrar('cuentas', b.id, '¿Borrar esta cuenta? No se puede deshacer.'),
