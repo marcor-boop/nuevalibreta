@@ -26,7 +26,7 @@ export async function bajar(secreto, hasta) {
     hasta = Math.max(hasta, Date.parse(d.fields.t.timestampValue));
     try {
       const x = await descifrarCosa(d.fields.d.stringValue, d.name.split('/').at(-1), clave);
-      if (esCosa(x)) cosas.push(x);
+      if (esCosa(x) && x.v < 5e12) cosas.push(x); // una versión (hora en ms) absurda impediría volver a editarla
     } catch { /* dañado o escrito sin el código: se ignora */ }
   }
   return { id, cosas, hasta };

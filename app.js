@@ -10,6 +10,7 @@ const CLAVE_DESDE = 'nuevalibreta-desde'; // primer uso: cuenta el primer mes si
 const CLAVE_NOMBRE = 'nuevalibreta-nombre';
 const CLAVE_LLAVE = 'nuevalibreta-llave'; // para cifrar las copias; la contraseña no se guarda
 const CLAVE_CERROJO = 'nuevalibreta-cerrojo'; // bloqueo al entrar: { id } de Face ID, o id nulo si solo hay contraseña
+const CLAVE_FALLOS = 'nuevalibreta-fallos'; // contraseñas equivocadas al entrar
 const CLAVE_DANADO = 'nuevalibreta-datos-danados';
 const CLAVE_FUERA = 'nuevalibreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
 const CLAVE_TEMA = 'nuevalibreta-tema'; // lo aplica tema.js antes de pintar
@@ -40,6 +41,7 @@ let clase = 'gasto'; // lo que muestra Análisis
 let busca = '';
 let todosFrecuentes = false;
 let ordenando = false;
+let nubeVista = ''; // último mes en el que ya se han bajado los grupos
 let grupoVisto = ''; // el grupo abierto en Compartido
 
 function aviso(t) {
@@ -51,7 +53,13 @@ function aviso(t) {
 // Trabaja sobre una copia: si el iPhone no puede guardar, no se cambia nada en pantalla.
 function guardar(cambio, repintar = true) {
   const copia = structuredClone(datos);
-  cambio(copia);
+  try {
+    cambio(copia);
+    validar(copia); // lo mismo que se exige al abrir: nunca se guarda algo que luego no se pueda leer
+  } catch {
+    alert('Hay un dato que no es válido. No se ha cambiado nada.');
+    return false;
+  }
   try {
     if (ilegible) localStorage.setItem(CLAVE_DANADO, localStorage.getItem(CLAVE));
     localStorage.setItem(CLAVE, JSON.stringify(copia));
@@ -68,11 +76,19 @@ function ponerAlDia() {
   if (ilegible) return;
   const pendiente = datos.frecuentes.some((f) => ocurrencia(f, f.n) <= hoy()) || [datos.sobrante, ...datos.cuentas.map((c) => c.interes)].some((x) => x?.desde < hoy().slice(0, 7));
   if (!pendiente) return pintar();
+  // Antes de cerrar un mes con ahorro se baja lo que falte de los grupos, para restar también esos gastos. Sin conexión se cierra igual.
+  const este = hoy().slice(0, 7);
+  if (datos.sobrante?.desde < este && datos.grupos.length && nubeVista !== este) {
+    pintar();
+    sincronizar().then(() => { nubeVista = este; ponerAlDia(); });
+    return;
+  }
   let n = 0, ahorro = 0;
   // Los meses se cierran después, sobre el saldo ya al día; los intereses no se avisan.
   const ok = guardar((d) => { n = aplicarFrecuentes(d, hoy()); ahorro = aplicarMeses(d, hoy()); });
-  if (ok && ahorro) aviso('Se ha apuntado tu ahorro de fin de mes');
-  else if (ok && n) aviso(n === 1 ? 'Se ha añadido 1 movimiento recurrente' : `Se han añadido ${n} movimientos recurrentes`);
+  if (!ok) pintar();
+  else if (ahorro) aviso('Se ha apuntado tu ahorro de fin de mes');
+  else if (n) aviso(n === 1 ? 'Se ha añadido 1 movimiento recurrente' : `Se han añadido ${n} movimientos recurrentes`);
 }
 
 const cuenta = (id) => datos.cuentas.find((c) => c.id === id);
@@ -432,16 +448,17 @@ function salirGrupo() {
   const g = grupoActual();
   if (!confirm(`${g.pendientes.length ? 'Hay cambios que aún no se han enviado y se perderán. ' : ''}¿Salir de «${nombreGrupo(g)}» en este iPhone? Tus saldos no cambian, pero sus gastos dejarán de salir en Movimientos y Análisis. Los demás conservan el grupo.`)) return;
   if (guardar((d) => {
-    const antes = d.cuentas.map((c) => saldo(d, c.id, '9999-12-31'));
+    const antes = d.cuentas.map((c) => saldo(d, c.id, hoy()));
     d.grupos = d.grupos.filter((x) => x.id !== g.id);
-    d.cuentas.forEach((c, i) => { c.inicial += antes[i] - saldo(d, c.id, '9999-12-31'); });
+    d.cuentas.forEach((c, i) => { c.inicial += antes[i] - saldo(d, c.id, hoy()); });
   })) { hoja.close(); aviso('Has salido del grupo'); }
 }
 
 let enviando = false, repetir = false, sinRed = false;
 function estadoNube(g) {
-  if (g.pendientes.length) return sinRed ? 'Sin conexión: se enviará cuando vuelva internet' : 'Enviando…';
-  return sinRed ? 'Sin conexión: puede faltar algún gasto nuevo' : 'Al día';
+  const causa = navigator.onLine ? 'No se ha podido conectar' : 'Sin conexión';
+  if (g.pendientes.length) return sinRed ? `${causa}: se enviará en cuanto se pueda` : 'Enviando…';
+  return sinRed ? `${causa}: puede faltar algún gasto nuevo` : 'Al día';
 }
 
 // Baja lo nuevo de cada grupo y envía lo pendiente. Sin grupos no se conecta a nada.
@@ -472,7 +489,7 @@ async function sincronizar() {
   enviando = false;
   if (tab === 'compartido' && $('#estado')) $('#estado').textContent = estadoNube(grupoActual());
 }
-setInterval(() => { if (!document.hidden && tab === 'compartido') sincronizar(); }, 30000);
+setInterval(() => { if (!document.hidden && (tab === 'compartido' || datos.grupos.some((g) => g.pendientes.length))) sincronizar(); }, 30000);
 addEventListener('online', sincronizar);
 
 function mostrarHoja() {
@@ -582,15 +599,17 @@ function hojaMov(tipo, mov, frec, g) {
   });
   // ---- Compartir ----
   const grupoDe = () => g ?? datos.grupos.find((x) => x.id === form.elements.grupo?.value);
-  const leerPartes = (c, en, importe) => (c.modo.value === 'igual' ? repartir(importe, personas(en).map((p) => p.id).filter((id) => c[`va-${id}`].checked))
-    : Object.fromEntries(personas(en).map((p) => [p.id, aCentimos(c[`de-${p.id}`].value || '0')]).filter(([, n]) => n !== 0)));
+  // Solo quien sale en el formulario: alguien puede entrar en el grupo mientras está abierto.
+  const visibles = (c, en) => personas(en).filter((p) => c[`va-${p.id}`]);
+  const leerPartes = (c, en, importe) => (c.modo.value === 'igual' ? repartir(importe, visibles(c, en).map((p) => p.id).filter((id) => c[`va-${id}`].checked))
+    : Object.fromEntries(visibles(c, en).map((p) => [p.id, aCentimos(c[`de-${p.id}`].value || '0')]).filter(([, n]) => n !== 0)));
   const reparto = form.querySelector('#reparto');
   const ajustarReparto = () => {
     const en = grupoDe(), c = form.elements;
     if (!en || !c.modo) return; // recién elegido el grupo, el reparto aún no está pintado
     const igual = c.modo.value === 'igual', importe = aCentimos(c.importe.value) ?? 0;
     $('#fila-cuenta').hidden = c.paga.value !== en.yo;
-    for (const p of personas(en)) { c[`va-${p.id}`].hidden = !igual; c[`de-${p.id}`].hidden = igual; }
+    for (const p of visibles(c, en)) { c[`va-${p.id}`].hidden = !igual; c[`de-${p.id}`].hidden = igual; }
     const partes = Object.values(leerPartes(c, en, importe)), falta = importe - partes.reduce((s, n) => s + n, 0);
     $('#reparte').textContent = igual ? (partes.length && importe ? `${eur(Math.max(...partes))} por persona` : '') : falta ? `${falta > 0 ? 'Faltan' : 'Sobran'} ${eur(Math.abs(falta))}` : 'El reparto cuadra';
   };
@@ -831,9 +850,14 @@ function bloquear() {
     e.preventDefault();
     const boton = e.target.querySelector('button');
     if (boton.disabled) return;
+    const fallos = JSON.parse(localStorage.getItem(CLAVE_FALLOS)) ?? { n: 0, hasta: 0 };
+    const espera = fallos.hasta - Date.now();
+    if (espera > 0 && espera <= 60000) { cerrojo.querySelector('.error').textContent = 'Demasiados intentos. Espera un minuto.'; return; }
     boton.disabled = true;
     const bien = await esContrasena(e.target.elements.clave.value, llave());
     boton.disabled = false;
+    if (bien) localStorage.removeItem(CLAVE_FALLOS);
+    else localStorage.setItem(CLAVE_FALLOS, JSON.stringify({ n: fallos.n + 1, hasta: (fallos.n + 1) % 5 ? 0 : Date.now() + 60000 })); // cinco intentos por minuto
     if (bien) abrirCerrojo();
     else cerrojo.querySelector('.error').textContent = 'La contraseña no es correcta.';
   };
@@ -886,7 +910,7 @@ archivo.onchange = async () => {
   const f = archivo.files[0];
   archivo.value = '';
   if (!f) return;
-  const copia = await f.text().catch(() => '');
+  const copia = f.size > 20e6 ? '' : await f.text().catch(() => ''); // una copia ocupa mucho menos
   if (!esCopia(copia)) return alert('Ese archivo no es una copia de Libreta. Tus datos no han cambiado.');
   abrirHoja('Importar una copia', '<p>Escribe la contraseña que usabas cuando hiciste esa copia.</p><div class="grupo"><label>Contraseña<input type="password" name="una" autocomplete="current-password"></label></div>', async (c) => {
     let nuevo, abierta;
