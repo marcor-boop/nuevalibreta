@@ -14,6 +14,7 @@ const CLAVE_FALLOS = 'nuevalibreta-fallos'; // contraseñas equivocadas al entra
 const CLAVE_DANADO = 'nuevalibreta-datos-danados';
 const CLAVE_FUERA = 'nuevalibreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
 const CLAVE_CUENTA = 'nuevalibreta-cuenta'; // la última que elegiste al apuntar algo
+const CLAVE_OCULTO = 'nuevalibreta-oculto'; // el ojo de Patrimonio
 const CLAVE_TEMA = 'nuevalibreta-tema'; // lo aplica tema.js antes de pintar
 const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
@@ -27,6 +28,10 @@ const eur = (c) => euros.format(c / 100);
 const conSigno = (s, c) => (c ? s : '') + eur(c);
 // La cifra encoge para caber siempre en una línea.
 const cifra = (c) => `<span class="total" style="--n:${eur(c).length}">${eur(c)}</span>`;
+const oculto = () => Boolean(localStorage.getItem(CLAVE_OCULTO));
+// Debajo del borrón no va la cifra real: ni forzando la vista ni por lo larga que sea se adivina.
+const TAPADA = '<span class="tapada" role="img" aria-label="Cifra oculta">0.000,00 €</span>';
+const discreta = (c) => (oculto() ? TAPADA : eur(c));
 const fechaTexto = (f, op) => new Intl.DateTimeFormat('es-ES', { ...op, timeZone: 'UTC' }).format(new Date(f));
 const nombreMes = (m) => fechaTexto(`${m}-01`, { month: 'long', year: 'numeric' });
 const hoy = () => fechaLocal();
@@ -134,7 +139,7 @@ function dondeGrupo(m) {
 }
 const donde = (m) => (m.comp ? dondeGrupo(m) : m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
 
-const cabecera = (titulo) => `<header class="saludo"><h1>${titulo}</h1><button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
+const cabecera = (titulo, boton = '') => `<header class="saludo"><h1>${titulo}</h1>${boton}<button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
 const colorCuenta = (c) => c.color ?? COLORES[0];
 
 const flecha = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -203,9 +208,9 @@ function graficoMeses() {
   const linea = puntos.map((p, i) => `${x(i)},${y(p.total)}`).join(' ');
   const cambio = totales.at(-1) - totales.at(-2);
   const nombre = (p) => (p.mes ? nombreMes(p.mes) : 'Saldo inicial');
-  return `<p class="nota" id="lectura" aria-live="polite">${cambio ? `${cambio < 0 ? '−' : '+'}${eur(Math.abs(cambio))} este mes` : 'Sin cambios este mes'}</p>
+  return `<p class="nota" id="lectura" aria-live="polite">${cambio ? `${oculto() ? TAPADA : `${cambio < 0 ? '−' : '+'}${eur(Math.abs(cambio))}`} este mes` : 'Sin cambios este mes'}</p>
     <div class="linea"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${x(0)},100 ${linea} ${x(puntos.length - 1)},100"/><polyline points="${linea}"/></svg>
-      ${puntos.map((p, i) => `<button data-a="punto" data-texto="${nombre(p)}: ${eur(p.total)}" aria-label="${nombre(p)}: ${eur(p.total)}" aria-pressed="${i === puntos.length - 1}"><i style="top:${y(p.total)}%"></i></button>`).join('')}</div>
+      ${puntos.map((p, i) => `<button data-a="punto" data-texto="${esc(`${nombre(p)}: ${discreta(p.total)}`)}" aria-label="${nombre(p)}: ${oculto() ? 'cifra oculta' : eur(p.total)}" aria-pressed="${i === puntos.length - 1}"><i style="top:${y(p.total)}%"></i></button>`).join('')}</div>
     <div class="ejemeses" aria-hidden="true">${puntos.map((p) => `<span>${p.mes ? fechaTexto(`${p.mes}-01`, { month: puntos.length > 7 ? 'narrow' : 'short' }) : puntos.length > 7 ? '·' : 'Inicio'}</span>`).join('')}</div>`;
 }
 
@@ -260,15 +265,15 @@ const VISTAS = {
     const saldos = datos.cuentas.map((c) => saldo(datos, c.id, hoy()));
     if (datos.cuentas.length < 2) ordenando = false;
     const ordenar = (c, i) => `<span class="orden"><button data-a="mover" data-id="${esc(c.id)}" data-n="-1" aria-label="Subir ${esc(c.nombre)}" ${i ? '' : 'disabled'}>${flecha('M6 15l6-6 6 6')}</button><button data-a="mover" data-id="${esc(c.id)}" data-n="1" aria-label="Bajar ${esc(c.nombre)}" ${i < datos.cuentas.length - 1 ? '' : 'disabled'}>${flecha('M6 9l6 6 6-6')}</button></span>`;
-    const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
+    const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${discreta(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
     const sobra = s && sobraAhora(s);
-    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
+    return `${cabecera('Patrimonio', `<button data-a="ojo" aria-label="${oculto() ? 'Mostrar' : 'Ocultar'} las cifras">${icono(oculto() ? 'ojono' : 'ojo')}</button>`)}<section class="heroe"><p class="nota">Liquidez total</p>${oculto() ? `<span class="total" style="--n:10">${TAPADA}</span>` : cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
         <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
       <section class="caja"><label class="cab interruptor"><span class="lema">Ahorro de fin de mes</span><input type="checkbox" data-a="alternar-sobrante" ${s ? 'checked' : ''}></label>
-        <p class="hueco">${s ? `El día 1 pasa de ${esc(cuenta(s.origen).nombre)} a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${sobra > 0 ? `Ahora mismo serían ${eur(sobra)}.` : 'Ahora mismo no sobra nada.'}` : 'Actívalo para pasar cada mes a otra cuenta lo que te sobre. Eliges qué cuentas se tienen en cuenta, de cuál sale y a cuál va.'}</p>
+        <p class="hueco">${s ? `El día 1 pasa de ${esc(cuenta(s.origen).nombre)} a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${sobra > 0 ? `Ahora mismo serían ${discreta(sobra)}.` : 'Ahora mismo no sobra nada.'}` : 'Actívalo para pasar cada mes a otra cuenta lo que te sobre. Eliges qué cuentas se tienen en cuenta, de cuál sale y a cuál va.'}</p>
         ${s ? '<button class="secundario" data-a="sobrante">Cambiar</button>' : ''}</section>` : sinCuentas()}`;
   },
 
@@ -1066,7 +1071,7 @@ const ACCIONES = {
     [...vista.querySelectorAll('[data-a=mover]')].find((x) => x.dataset.id === b.id && x.dataset.n === b.n)?.focus();
   },
   punto: (b, el) => {
-    $('#lectura').textContent = b.texto;
+    $('#lectura').innerHTML = b.texto; // solo el mes y la cifra, nada que se escriba a mano
     vista.querySelectorAll('.linea button').forEach((x) => x.setAttribute('aria-pressed', x === el));
   },
   tema: (b, el) => {
@@ -1090,6 +1095,11 @@ const ACCIONES = {
   'borrar-cuenta': (b) => borrar('cuentas', b.id, '¿Borrar esta cuenta? No se puede deshacer.'),
   cara: () => pedirCara(true),
   'usar-clave': (b, el) => { peticion?.abort(); el.hidden = true; $('#con-clave').hidden = false; cerrojo.querySelector('input').focus(); },
+  ojo: () => {
+    if (oculto()) localStorage.removeItem(CLAVE_OCULTO); else localStorage.setItem(CLAVE_OCULTO, '1');
+    pintar();
+    $('[data-a=ojo]').focus();
+  },
   ajustes: hojaAjustes,
   contrasena: hojaContrasena,
   copia: hacerCopia,

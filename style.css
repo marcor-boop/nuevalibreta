@@ -11,7 +11,7 @@
 /* iOS escribe la hora en blanco: los temas claros llevan una franja oscura debajo. */
 [data-tema=blanco], [data-tema=rosa] { color-scheme: light; --ingreso: #0b7a3b; --peligro: #b3261e; --oscurece: 32%; --reloj: var(--heroe1); }
 [data-tema=blanco] { --fondo: #f2f3f5; --hoja: #fff; --hoja2: #e7e9ed; --tinta: #15181d; --suave: #5b636e; --raya: #e3e6ea; --acento: #20262f; --boton: #20262f; --sel: #dde1e7; --heroe1: #232a34; --heroe2: #465264; }
-[data-tema=rosa] { --fondo: #fdf0f5; --hoja: #fff; --hoja2: #fbdde9; --tinta: #33121f; --suave: #80566a; --raya: #f6dbe6; --acento: #b0245f; --boton: #b0245f; --sel: #fbd3e3; --heroe1: #a11b53; --heroe2: #c93a74; }
+[data-tema=rosa] { --fondo: #fdf0f5; --hoja: #fff; --hoja2: #fbdde9; --tinta: #33121f; --suave: #80566a; --raya: #f6dbe6; --acento: #b0245f; --boton: #b0245f; --sel: #fbd3e3; --heroe1: #a11b53; --heroe2: #b32c63; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 /* La página mide siempre lo mismo y solo se desplaza <main>: así ninguna pestaña cambia de tamaño según lo que contenga.
@@ -34,7 +34,7 @@ h1, h2, .total, .imp, .importe, .globos b, .cuanto b, .cuantos b, .queda b, .dos
 p { margin: 0; }
 
 .saludo { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 52px; }
-.saludo h1 { font-size: 32px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.saludo h1 { font-size: 32px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .saludo button { position: relative; width: 46px; height: 46px; flex: none; border-radius: 50%; background: var(--hoja2); display: grid; place-items: center; }
 .saludo .ico { width: 23px; height: 23px; }
 .saludo .toca::after { content: ""; position: absolute; top: 1px; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--acento); border: 2px solid var(--fondo); }
@@ -95,6 +95,7 @@ li + li .fila { border-top: 1px solid var(--raya); }
 .txt small { color: var(--suave); font-size: 15px; font-weight: 400; }
 .entera .fila { padding: 8px 0; }
 .entera small { white-space: normal; }
+.tapada { display: inline-block; filter: blur(.32em); -webkit-user-select: none; user-select: none; }
 .imp { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 input, select { width: 100%; min-width: 0; min-height: 50px; border: 1px solid var(--raya); border-radius: 16px; background: var(--hoja); padding: 8px 14px; font-size: 17px; }
