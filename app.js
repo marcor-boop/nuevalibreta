@@ -13,6 +13,7 @@ const CLAVE_CERROJO = 'nuevalibreta-cerrojo'; // bloqueo al entrar: { id } de Fa
 const CLAVE_FALLOS = 'nuevalibreta-fallos'; // contraseñas equivocadas al entrar
 const CLAVE_DANADO = 'nuevalibreta-datos-danados';
 const CLAVE_FUERA = 'nuevalibreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
+const CLAVE_CUENTA = 'nuevalibreta-cuenta'; // la última que elegiste al apuntar algo
 const CLAVE_TEMA = 'nuevalibreta-tema'; // lo aplica tema.js antes de pintar
 const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
@@ -41,6 +42,8 @@ let clase = 'gasto'; // lo que muestra Análisis
 let busca = '';
 let todosFrecuentes = false;
 let ordenando = false;
+const TANDA = 30;
+let cuantos = TANDA; // filas a la vista en el grupo y en el buscador
 let nubeVista = ''; // último mes en el que ya se han bajado los grupos
 let grupoVisto = ''; // el grupo abierto en Compartido
 
@@ -92,6 +95,11 @@ function ponerAlDia() {
 }
 
 const cuenta = (id) => datos.cuentas.find((c) => c.id === id);
+// La que sale puesta al apuntar algo nuevo. No vale la del último movimiento: pudo añadirlo la app sola.
+const cuentaHabitual = () => cuenta(localStorage.getItem(CLAVE_CUENTA))?.id ?? datos.cuentas[0].id;
+function recordarCuenta(id) {
+  try { localStorage.setItem(CLAVE_CUENTA, id); } catch { /* solo es una comodidad: lo apuntado ya está guardado */ }
+}
 const recientes = (l) => l.map((m, i) => [m, i]).sort(([a, i], [b, j]) => b.fecha.localeCompare(a.fecha) || j - i).map(([m]) => m);
 const delMes = (m) => todos(datos).filter((x) => x.fecha.startsWith(m));
 const hechos = (l) => l.filter((m) => m.fecha <= hoy());
@@ -207,16 +215,17 @@ function totales() {
   return `${normalizar(busca) ? `<p class="nota">${lista.length === 1 ? '1 resultado' : `${lista.length} resultados`} en todos los meses</p>` : ''}${dosTotales(resumen(hechos(lista)))}`;
 }
 
+const verMas = (lista) => (lista.length > cuantos ? '<button class="secundario" data-a="ver-mas">Ver más</button>' : '');
 const nada = (ico, texto) => `<div class="nada">${icono(ico)}<p>${texto}</p></div>`;
 
 function resultados() {
   const buscando = normalizar(busca);
   const lista = hallados();
   const dias = new Map();
-  for (const m of lista) dias.set(m.fecha, [...(dias.get(m.fecha) ?? []), m]);
+  for (const m of buscando ? lista.slice(0, cuantos) : lista) dias.set(m.fecha, [...(dias.get(m.fecha) ?? []), m]);
   const formato = { weekday: 'long', day: 'numeric', month: 'long', ...(buscando && { year: 'numeric' }) };
-  return `${lista.length ? [...dias].map(([f, ms]) => `<section><h2 class="dia">${fechaTexto(f, formato)}</h2><ul class="caja lista">${ms.map((m) => filaMov(m, `${m.fecha > hoy() ? 'Pendiente · ' : ''}${m.cat ? `${m.cat} · ` : ''}${donde(m)}`)).join('')}</ul></section>`).join('')
-      : `<section class="caja">${buscando ? nada('recibo', 'No hay movimientos que coincidan.') : nada('recibo', `No hay movimientos en ${nombreMes(mes)}. Pulsa + para apuntar uno.`)}</section>`}`;
+  return `${lista.length ? [...dias].map(([f, ms]) => `<section><h2 class="dia">${fechaTexto(f, formato)}</h2><ul class="caja lista entera">${ms.map((m) => filaMov(m, `${m.fecha > hoy() ? 'Pendiente · ' : ''}${m.cat ? `${m.cat} · ` : ''}${donde(m)}`)).join('')}</ul></section>`).join('')
+      : `<section class="caja">${buscando ? nada('recibo', 'No hay movimientos que coincidan.') : nada('recibo', `No hay movimientos en ${nombreMes(mes)}. Pulsa + para apuntar uno.`)}</section>`}${buscando ? verMas(lista) : ''}`;
 }
 
 const VISTAS = {
@@ -293,13 +302,13 @@ const VISTAS = {
     return `${cabecera('Compartido')}
       ${datos.grupos.length > 1 ? `<div class="fichas" role="group" aria-label="Grupos">${datos.grupos.map((x) => `<button data-a="ver-grupo" data-id="${x.id}" aria-pressed="${x === g}"><span>${esc(nombreGrupo(x))}</span></button>`).join('')}</div>` : ''}
       <section class="heroe"><div class="cab"><h2 class="lema">${esc(nombreGrupo(g))}</h2><button class="enlace claro" data-a="ajustes-grupo">Editar grupo</button></div>
-        <p class="nota">${bote ? 'Queda en el bote' : saldoMio > 0 ? 'Te deben' : saldoMio < 0 ? 'Debes' : 'Estás en paz'}</p>${cifra(bote ? enBote : Math.abs(saldoMio))}
+        <p class="nota">${bote ? (enBote < 0 ? 'Faltan en el bote' : 'Queda en el bote') : saldoMio > 0 ? 'Te deben' : saldoMio < 0 ? 'Debes' : 'Estás en paz'}</p>${cifra(Math.abs(bote ? enBote : saldoMio))}
         ${bote && deuda ? `<p><b>${deuda}</b> <span class="nota">fuera del bote</span></p>` : ''}<p class="nota" id="estado">${estadoNube(g)}</p></section>
       ${tarjetaBote(g, bote)}
       ${faltan.length ? `<section class="caja"><h2 class="lema">Falta la cuenta</h2><p class="nota">Toca cada uno para decir de qué cuenta tuya salió o en cuál entró.</p><ul class="lista entera">${faltan.map((x) => filaCosa(g, x)).join('')}</ul></section>` : ''}
       ${pagos.length ? `<section class="caja"><h2 class="lema">Para quedar en paz</h2><ul class="lista">${pagos.map((p) => `<li><button class="item" data-a="saldar" data-de="${p.de}" data-a-quien="${p.a}" data-importe="${p.importe}">${insignia('transferencia', 'var(--suave)')}<span class="fila"><span class="txt"><b>${esc(frasePago(g, p))}</b><small>Toca cuando esté pagado</small></span><span class="imp">${eur(p.importe)}</span></span></button></li>`).join('')}</ul></section>` : ''}
       <section class="caja"><div class="cab"><h2 class="lema">Movimientos del grupo</h2><button class="enlace" data-a="gasto-grupo">Añadir gasto</button></div>
-        ${cosas.length ? `<ul class="lista entera">${cosas.map((x) => filaCosa(g, x)).join('')}</ul>` : '<p class="hueco">Todavía no hay ninguno.</p>'}</section>
+        ${cosas.length ? `<ul class="lista entera">${cosas.slice(0, cuantos).map((x) => filaCosa(g, x)).join('')}</ul>${verMas(cosas)}` : '<p class="hueco">Todavía no hay ninguno.</p>'}</section>
       ${personas(g).length < 2 || !cosas.length ? '<section class="caja"><b>Invita a tu gente</b><p class="nota">Pásales el código para que vean el grupo en su Libreta.</p><button class="secundario" data-a="invitar">Enviar el código</button></section>' : ''}
       <section class="caja"><h2 class="lema">Otro grupo</h2>${entrar.replace('principal', 'secundario')}</section>`;
   },
@@ -338,7 +347,7 @@ function editarCosa(g, x) {
 function hojaPago(g, x) {
   if (!datos.cuentas.length) { aviso('Primero añade una cuenta'); return hojaCuenta(); }
   const id = x.id ?? crypto.randomUUID();
-  const actual = g.cuentas[id] ?? (x.id ? '' : datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id);
+  const actual = g.cuentas[id] ?? (x.id ? '' : cuentaHabitual());
   const form = abrirHoja(x.id ? 'Editar pago' : 'Apuntar pago', `
     <label class="cantidad">Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${aTexto(x.importe)}"></label>
     <div class="grupo"><label>Paga<select name="de">${gentes(g, x.de)}</select></label><label>Recibe<select name="a">${gentes(g, x.a)}</select></label>
@@ -357,6 +366,7 @@ function hojaPago(g, x) {
       anotar(y, { id, tipo: 'pago', de, a, importe, fecha: c.fecha.value });
       if (mia) y.cuentas[id] = c.cuenta.value; else delete y.cuentas[id];
     })) return 'No se ha podido guardar.';
+    if (mia && !x.id) recordarCuenta(c.cuenta.value);
     aviso('Pago guardado');
     sincronizar();
   });
@@ -374,7 +384,7 @@ function hojaAporte(g, x, f) {
   if (!datos.cuentas.length) { aviso('Primero añade una cuenta'); return hojaCuenta(); }
   const previo = x ?? f, mia = !x || x.de === g.yo;
   const proxima = f && ocurrencia(f, f.n);
-  const actual = f?.cuenta ?? (x ? g.cuentas[x.id] ?? '' : datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id);
+  const actual = f?.cuenta ?? (x ? g.cuentas[x.id] ?? '' : cuentaHabitual());
   const form = abrirHoja(f ? 'Aportación periódica' : mia ? 'Aportar al bote' : `Aportación de ${nombrePersona(g, x.de)}`, `
     <label class="cantidad">Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${previo ? aTexto(previo.importe) : ''}" ${previo ? '' : 'autofocus'}></label>
     <div class="grupo">${mia ? `<label>Sale de<select name="cuenta">${actual ? '' : '<option value="">Elige una cuenta</option>'}${opciones(actual)}</select></label>` : ''}
@@ -400,6 +410,7 @@ function hojaAporte(g, x, f) {
       }
       aplicarFrecuentes(d, hoy());
     })) return 'No se ha podido guardar.';
+    if (!previo) recordarCuenta(c.cuenta.value);
     aviso(cada && fecha > hoy() ? `Guardado: se añadirá el ${fechaTexto(fecha, { day: 'numeric', month: 'long' })}` : 'Aportación guardada');
     sincronizar();
   });
@@ -607,7 +618,7 @@ function hojaMov(tipo, mov, frec, g) {
     aviso(trans ? 'Para transferir necesitas al menos dos cuentas' : 'Primero añade una cuenta');
     return hojaCuenta();
   }
-  const origen = (g ? previo.cuenta || (previo.paga === g.yo ? '' : null) : previo?.cuenta) ?? datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id;
+  const origen = (g ? previo.cuenta || (previo.paga === g.yo ? '' : null) : previo?.cuenta) ?? cuentaHabitual();
   const destino = previo?.destino ?? datos.cuentas.find((c) => c.id !== origen)?.id;
   const proxima = frec && ocurrencia(frec, frec.n);
   const compartible = tipo === 'gasto' && !frec && !g && datos.grupos.length > 0;
@@ -650,6 +661,7 @@ function hojaMov(tipo, mov, frec, g) {
       nuevos = aplicarFrecuentes(d, hoy());
     });
     if (!ok) return 'No se ha podido guardar.';
+    if (!previo) recordarCuenta(op.cuenta);
     aviso(nuevos > 1 ? `Guardado: ${nuevos} movimientos hasta hoy` : cada && !nuevos ? `Guardado: se añadirá el ${fechaTexto(fecha, { day: 'numeric', month: 'long' })}` : 'Guardado');
   });
   // ---- Compartir ----
@@ -704,6 +716,7 @@ function hojaMov(tipo, mov, frec, g) {
       if (mov && !g) d.movs = d.movs.filter((m) => m.id !== mov.id); // un gasto mío que pasa a ser compartido
     });
     if (!ok) return 'No se ha podido guardar.';
+    if (!previo && paga === en.yo) recordarCuenta(c.cuenta.value);
     aviso('Gasto compartido guardado');
     sincronizar();
   };
@@ -735,7 +748,7 @@ const leerIcono = (f, defecto) => ({ icono: f.emoji.value || f.icono.value || de
 function hojaCategoria(tipo, cat) {
   const lista = recientes(contados().filter((m) => m.tipo === tipo && m.cat === cat));
   abrirHoja(cat, `<p class="cuantos"><b>${eur(lista.reduce((s, m) => s + mio(m), 0))}</b><span class="nota">${lista.length === 1 ? '1 movimiento' : `${lista.length} movimientos`} en ${nombreMes(mes)}</span></p>
-    <ul class="caja lista">${lista.map((m) => filaMov(m, `${corta(m.fecha)} · ${donde(m)}`)).join('')}</ul>
+    <ul class="caja lista entera">${lista.map((m) => filaMov(m, `${corta(m.fecha)} · ${donde(m)}`)).join('')}</ul>
     <button type="button" class="secundario" data-a="estilo" data-tipo="${tipo}" data-cat="${esc(cat)}">Cambiar icono y color</button>`, () => {}, null);
 }
 
@@ -1008,7 +1021,7 @@ function abrirMenu(si) {
 
 function irA(t, m) {
   const cambia = t !== tab;
-  tab = t; mes = m; busca = ''; ordenando = false;
+  tab = t; mes = m; busca = ''; ordenando = false; cuantos = TANDA;
   pintar();
   vista.scrollTo(0, 0);
   if (cambia && !matchMedia('(prefers-reduced-motion: reduce)').matches) vista.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
@@ -1020,7 +1033,7 @@ const ACCIONES = {
   tab: (b) => { irA(b.tab, hoy().slice(0, 7)); if (b.tab === 'compartido') sincronizar(); },
   'nuevo-grupo': hojaGrupo,
   unirse: hojaUnirse,
-  'ver-grupo': (b) => { grupoVisto = b.id; pintar(); },
+  'ver-grupo': (b) => { grupoVisto = b.id; cuantos = TANDA; pintar(); },
   'ajustes-grupo': hojaAjustesGrupo,
   invitar,
   'salir-grupo': salirGrupo,
@@ -1065,6 +1078,7 @@ const ACCIONES = {
   'elegir-mes': (b) => hojaMes(Number(b.anio)),
   'poner-mes': (b) => { mes = b.mes; hoja.close(); pintar(); },
   filtro: (b) => { if (!b.id) filtro.clear(); else if (!filtro.delete(b.id)) filtro.add(b.id); pintar(); },
+  'ver-mas': () => { cuantos += TANDA; pintar(); },
   'ver-frec': () => { todosFrecuentes = !todosFrecuentes; pintar(); },
   cerrar: () => hoja.close(),
   'nueva-cuenta': () => hojaCuenta(),
@@ -1091,6 +1105,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') abrirMenu(
 vista.addEventListener('input', (e) => {
   if (e.target.id !== 'buscar') return;
   busca = e.target.value;
+  cuantos = TANDA;
   $('#selector').hidden = Boolean(normalizar(busca));
   $('#totales').innerHTML = totales();
   $('#resultados').innerHTML = resultados(); // sin repintar el campo, para no perder el teclado

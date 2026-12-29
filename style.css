@@ -145,12 +145,12 @@ input[type=date], input[type=search] { -webkit-appearance: none; appearance: non
 .queda { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-radius: 22px; padding: 16px 18px; }
 .queda b { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-nav { position: absolute; left: 0; right: 0; bottom: 0; max-width: 540px; margin: auto; display: flex; gap: 8px; align-items: center; padding: 22px 12px max(calc(env(safe-area-inset-bottom) - 12px), 14px); background: linear-gradient(transparent, var(--fondo) 85%); z-index: 2; pointer-events: none; }
+nav { position: absolute; left: 0; right: 0; bottom: 0; max-width: 540px; margin: auto; display: flex; gap: 6px; align-items: center; padding: 22px 8px max(calc(env(safe-area-inset-bottom) - 12px), 14px); background: linear-gradient(transparent, var(--fondo) 85%); z-index: 2; pointer-events: none; }
 nav > * { pointer-events: auto; }
 /* Cinco huecos iguales: los botones no se mueven al cambiar de pestaña. */
 .pildora, #menu { background: color-mix(in srgb, var(--hoja2) 78%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); border: 1px solid var(--raya); }
 .pildora { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 33px; padding: 4px; }
-.pildora button { height: 56px; border-radius: 29px; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--suave); font-size: min(10.5px, 2.45vw); font-weight: 600; letter-spacing: -.02em; }
+.pildora button { height: 56px; border-radius: 29px; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--suave); font-size: min(11px, 2.6vw); font-weight: 600; letter-spacing: -.02em; }
 .pildora svg { width: 25px; height: 25px; }
 .pildora [aria-current] { background: var(--sel); color: var(--tinta); }
 @media (max-width: 359px) { .pildora span { display: none; } }
