@@ -33,8 +33,8 @@ main > * { min-width: 0; margin: 0; }
 h1, h2, .total, .imp, .importe, .globos b, .cuanto b, .cuantos b, .queda b, .dos b { font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; }
 p { margin: 0; }
 
-.saludo { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 52px; }
-.saludo h1 { font-size: 32px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.saludo { display: flex; align-items: center; gap: 10px; min-height: 52px; }
+.saludo h1 { font-size: min(32px, 8.5vw); font-weight: 750; line-height: 1.15; letter-spacing: -.02em; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .saludo button { position: relative; width: 46px; height: 46px; flex: none; border-radius: 50%; background: var(--hoja2); display: grid; place-items: center; }
 .saludo .ico { width: 23px; height: 23px; }
 .saludo .toca::after { content: ""; position: absolute; top: 1px; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--acento); border: 2px solid var(--fondo); }

@@ -14,7 +14,7 @@ const CLAVE_FALLOS = 'nuevalibreta-fallos'; // contraseñas equivocadas al entra
 const CLAVE_DANADO = 'nuevalibreta-datos-danados';
 const CLAVE_FUERA = 'nuevalibreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
 const CLAVE_CUENTA = 'nuevalibreta-cuenta'; // la última que elegiste al apuntar algo
-const CLAVE_OCULTO = 'nuevalibreta-oculto'; // el ojo de Patrimonio
+const CLAVE_OCULTO = 'nuevalibreta-oculto'; // el ojo: está en todas las pestañas, tapa solo Patrimonio
 const CLAVE_TEMA = 'nuevalibreta-tema'; // lo aplica tema.js antes de pintar
 const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
@@ -139,7 +139,7 @@ function dondeGrupo(m) {
 }
 const donde = (m) => (m.comp ? dondeGrupo(m) : m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
 
-const cabecera = (titulo, boton = '') => `<header class="saludo"><h1>${titulo}</h1>${boton}<button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
+const cabecera = (titulo) => `<header class="saludo"><h1>${titulo}</h1><button data-a="ojo" aria-label="${oculto() ? 'Mostrar' : 'Ocultar'} las cifras de Patrimonio">${icono(oculto() ? 'ojono' : 'ojo')}</button><button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
 const colorCuenta = (c) => c.color ?? COLORES[0];
 
 const flecha = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -268,7 +268,7 @@ const VISTAS = {
     const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${discreta(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
     const sobra = s && sobraAhora(s);
-    return `${cabecera('Patrimonio', `<button data-a="ojo" aria-label="${oculto() ? 'Mostrar' : 'Ocultar'} las cifras">${icono(oculto() ? 'ojono' : 'ojo')}</button>`)}<section class="heroe"><p class="nota">Liquidez total</p>${oculto() ? `<span class="total" style="--n:10">${TAPADA}</span>` : cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
+    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${oculto() ? `<span class="total" style="--n:10">${TAPADA}</span>` : cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
         <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
@@ -1098,7 +1098,7 @@ const ACCIONES = {
   ojo: () => {
     if (oculto()) localStorage.removeItem(CLAVE_OCULTO); else localStorage.setItem(CLAVE_OCULTO, '1');
     pintar();
-    $('[data-a=ojo]').focus();
+    $('[data-a=ojo]').focus({ preventScroll: true });
   },
   ajustes: hojaAjustes,
   contrasena: hojaContrasena,
